@@ -23,6 +23,8 @@ type WorkspacePlanCardProps = {
   actionError: unknown;
   actionPending: boolean;
   canManageBilling: boolean;
+  /** Paid, not confirmed yet: no action that could charge a second time. */
+  isActivating?: boolean;
   workspaceName: string;
 };
 
@@ -79,6 +81,7 @@ export function WorkspacePlanCard({
   canManageBilling,
   data,
   error,
+  isActivating = false,
   isPending,
   onManageBilling,
   onRetry,
@@ -150,7 +153,7 @@ export function WorkspacePlanCard({
               : ""}
           </CardDescription>
         </div>
-        {canManageBilling ? (
+        {isActivating ? null : canManageBilling ? (
           <Button
             disabled={!data.billing_enabled}
             isLoading={actionPending}

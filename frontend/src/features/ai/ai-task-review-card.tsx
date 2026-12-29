@@ -6,6 +6,7 @@ import {
   ListChecks,
   UserRound,
 } from "lucide-react";
+import type { ChangeEvent } from "react";
 import type { FieldErrors, UseFormRegister } from "react-hook-form";
 
 import {
@@ -21,7 +22,7 @@ import { taskPriorityLabels } from "@/features/tasks/task-presentation";
 import { getMemberPrimaryLabel } from "@/features/workspaces/workspace-member-utils";
 import { formatCalendarDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { TASK_PRIORITIES } from "@/types/task";
+import { TASK_PRIORITIES, type TaskPriority } from "@/types/task";
 import type { AssignableWorkspaceMember } from "@/types/workspace";
 
 type ReviewTask = AIPlanReviewValues["tasks"][number];
@@ -35,6 +36,7 @@ type AITaskReviewCardProps = {
   milestoneNames: string[];
   onAssigneeChange: (userId: string | null) => void;
   onDependenciesChange: (orders: number[]) => void;
+  onPriorityChange: (priority: TaskPriority) => void;
   onToggle: () => void;
   /** Prerequisites still selected, in words. */
   prerequisites: string[];
@@ -58,6 +60,7 @@ export function AITaskReviewCard({
   milestoneNames,
   onAssigneeChange,
   onDependenciesChange,
+  onPriorityChange,
   onToggle,
   prerequisites,
   register,
@@ -68,6 +71,11 @@ export function AITaskReviewCard({
     field: Field,
   ): `tasks.${number}.${Field}` =>
     `tasks.${String(index)}.${field}` as `tasks.${number}.${Field}`;
+  // Two selects, one per layout: registering both would let the hidden one
+  // overwrite the choice made in the other.
+  const changePriority = (event: ChangeEvent<HTMLSelectElement>) => {
+    onPriorityChange(event.target.value as TaskPriority);
+  };
   const title = task.title.trim() || "Tâche sans titre";
   const stepCount = splitLines(task.subtasks).length;
   const assignee = members.find(
@@ -131,7 +139,8 @@ export function AITaskReviewCard({
           aria-label={`Priorité de ${title}`}
           className="h-8 w-28 shrink-0 max-sm:hidden"
           disabled={!task.selected}
-          {...register(path("priority"))}
+          onChange={changePriority}
+          value={task.priority}
         >
           {TASK_PRIORITIES.map((priority) => (
             <option key={priority} value={priority}>
@@ -201,7 +210,11 @@ export function AITaskReviewCard({
             <label className="text-label" htmlFor={`${id}-priority`}>
               Priorité
             </label>
-            <Select id={`${id}-priority`} {...register(path("priority"))}>
+            <Select
+              id={`${id}-priority`}
+              onChange={changePriority}
+              value={task.priority}
+            >
               {TASK_PRIORITIES.map((priority) => (
                 <option key={priority} value={priority}>
                   {taskPriorityLabels[priority]}

@@ -62,7 +62,7 @@ export function BillingCheckoutConsentDialog({
             Plus de projets, de membres et d’assistance IA pour l’espace de
             travail{" "}
             <span className="text-foreground font-medium">
-              « {workspaceName} »
+              «&nbsp;{workspaceName}&nbsp;»
             </span>
             .
           </DialogDescription>

@@ -72,6 +72,8 @@ export function SubscriptionPage() {
   const portal = useBillingPortal();
   const isPro = subscription.data?.plan === "pro";
   const isOwner = activeWorkspace?.owner_id === currentUserId;
+  // Also true once the wait gives up: the payment itself went through.
+  const isActivating = paymentReturn === "success" && !isPro;
   const awaitsActivation =
     paymentReturn === "success" &&
     !isPro &&
@@ -162,6 +164,7 @@ export function SubscriptionPage() {
         canManageBilling={isOwner}
         data={subscription.data}
         error={subscription.data ? null : subscription.error}
+        isActivating={isActivating}
         isPending={subscription.isLoading}
         onManageBilling={() => {
           void handleBillingAction("portal");
@@ -176,7 +179,7 @@ export function SubscriptionPage() {
         workspaceName={activeWorkspace.name}
       />
 
-      {subscription.data && !isPro ? (
+      {subscription.data && !isPro && !isActivating ? (
         <section aria-labelledby="plan-comparison-title" className="space-y-3">
           <h2 className="text-section-title" id="plan-comparison-title">
             Quand passer à Pro ?

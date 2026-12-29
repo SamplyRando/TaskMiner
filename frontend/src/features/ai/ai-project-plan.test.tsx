@@ -228,11 +228,13 @@ describe("AIProjectPlan review", () => {
     const user = userEvent.setup();
     const { onApply } = renderReview();
 
+    // Open first: the card then shows a second priority select, for phones.
+    await openTask("Define launch scope");
     await user.selectOptions(
       screen.getByLabelText("Priorité de Define launch scope"),
       "low",
     );
-    await openTask("Define launch scope");
+    expect(screen.getByLabelText("Priorité")).toHaveValue("low");
     const due = screen.getByLabelText("Échéance");
     await user.clear(due);
     await user.type(due, "2026-08-25");

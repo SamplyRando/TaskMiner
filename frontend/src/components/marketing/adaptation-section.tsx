@@ -87,13 +87,15 @@ function AdaptationVisual() {
       >
         <ul className="divide-y">
           {changes.map((change) => (
-            <li
-              className={cn("px-4 py-3", !change.included && "opacity-55")}
-              key={change.task}
-            >
+            <li className="px-4 py-3" key={change.task}>
               <div className="flex items-center gap-2.5">
                 <MockCheck checked={change.included} />
-                <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold">
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-[0.8125rem] font-semibold",
+                    !change.included && "text-muted-foreground",
+                  )}
+                >
                   {change.task}
                 </span>
               </div>

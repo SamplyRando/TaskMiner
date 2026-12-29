@@ -278,6 +278,9 @@ describe("SubscriptionPage", () => {
     expect(
       await screen.findByText(/Activation de TaskMiner Pro en cours/),
     ).toBeInTheDocument();
+    // Nobody must be invited to pay again meanwhile.
+    expect(await screen.findByText("Offre gratuite")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Passer à Pro" })).toBeNull();
     expect(
       await screen.findByText(/TaskMiner Pro est actif/, undefined, {
         timeout: 4_000,

@@ -493,6 +493,13 @@ export function AIProjectPlan({
                       },
                     );
                   }}
+                  onPriorityChange={(priority) => {
+                    form.setValue(
+                      `tasks.${String(index) as `${number}`}.priority`,
+                      priority,
+                      { shouldDirty: true },
+                    );
+                  }}
                   onToggle={() => {
                     setExpanded((current) => {
                       const next = new Set(current);

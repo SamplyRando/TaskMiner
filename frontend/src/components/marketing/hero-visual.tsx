@@ -209,17 +209,14 @@ export function HeroVisual() {
             <ul className="divide-y">
               {draftTasks.map((task) => (
                 <li
-                  className={cn(
-                    "flex items-center gap-2.5 px-4 py-2",
-                    !task.included && "opacity-55",
-                  )}
+                  className="flex items-center gap-2.5 px-4 py-2"
                   key={task.title}
                 >
                   <MockCheck checked={task.included} />
                   <span
                     className={cn(
                       "min-w-0 flex-1 truncate text-[0.8125rem] font-medium",
-                      !task.included && "line-through",
+                      !task.included && "text-muted-foreground line-through",
                     )}
                   >
                     {task.title}
