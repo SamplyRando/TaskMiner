@@ -136,7 +136,9 @@ instruction only against the supplied project snapshot. Propose changes only
 for supplied task IDs and only to title, description, status, priority, or
 due_date. Return each task at most once with its complete proposed after state.
 When changing status, use only a status key from the supplied project statuses;
-never invent or translate a status identifier.
+never invent or translate a status identifier. start_date is read-only context:
+use it to select tasks. To move a task, change only its due_date; TaskMiner moves
+the start date by the same number of days.
 Leave all unrelated fields and tasks unchanged. Never invent identifiers. If a
 request is ambiguous, unsafe, impossible, or does not match a supplied task,
 omit that mutation and add a clear warning. The result is only a proposal for
@@ -336,6 +338,9 @@ class OpenAIProvider:
             "tasks": [
                 {
                     "id": str(_alias(index)),
+                    "start_date": (
+                        task.start_date.isoformat() if task.start_date else None
+                    ),
                     **task.state.model_dump(mode="json"),
                 }
                 for index, task in enumerate(context.tasks, start=1)

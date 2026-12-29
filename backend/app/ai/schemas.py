@@ -523,6 +523,8 @@ class AIProjectTaskContext(BaseModel):
 
     id: UUID
     state: AITaskChangeState
+    # Read-only: it follows the due date when a change is applied.
+    start_date: datetime | None = None
     assigned_user_id: UUID | None = None
     assigned_user_name: str | None = Field(default=None, max_length=255)
 

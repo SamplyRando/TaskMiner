@@ -394,6 +394,37 @@ def test_apply_uses_reviewed_after_values(
     assert task.title == "Documentation approuvée"
 
 
+def test_moving_a_deadline_moves_the_whole_task(
+    client: TestClient,
+    database_session: Session,
+    workspace: CreatedWorkspace,
+    project_factory: ProjectFactory,
+    task_factory: TaskFactory,
+) -> None:
+    project, tasks = create_manual_scenario(
+        client, workspace, project_factory, task_factory
+    )
+    response = client.patch(
+        f"/api/v1/tasks/{tasks[0].id}",
+        headers=workspace.owner.headers,
+        json={"start_date": "2026-09-14T12:00:00Z"},
+    )
+    assert response.status_code == 200
+    plan = generate_change_plan(client, workspace, project).json()
+
+    response = client.post(
+        "/api/v1/ai/project-change-plan/apply",
+        headers=workspace.owner.headers,
+        json=apply_payload(workspace, project, plan["changes"]),
+    )
+
+    assert response.status_code == 200
+    moved = database_session.get(Task, tasks[0].id)
+    assert moved is not None
+    assert moved.due_date == datetime(2026, 9, 27, 12, tzinfo=timezone.utc)
+    assert moved.start_date == datetime(2026, 9, 21, 12, tzinfo=timezone.utc)
+
+
 def test_stale_task_returns_structured_conflict_without_overwrite(
     client: TestClient,
     workspace: CreatedWorkspace,
