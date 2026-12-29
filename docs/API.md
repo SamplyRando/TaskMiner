@@ -55,3 +55,15 @@ commentaires, pièces jointes, membres et invitations dans leur ressource parent
 
 Le schéma OpenAPI reste la source de vérité pour les payloads, codes exacts et
 paramètres disponibles ; ce document fournit une carte d'orientation stable.
+
+## Contrat Pro
+
+| Méthode | Route | Accès |
+| --- | --- | --- |
+| `GET` | `/workspaces/{id}/billing/contract` | Souscripteur, `null` sinon |
+| `POST` | `/billing/withdrawals` | Public, limité à 20 par heure et par IP |
+| `POST` | `/billing/terminations` | Public, même limite |
+
+Les deux `POST` reçoivent `reference`, `full_name` et `email`. Un second envoi rend le
+même reçu. Erreurs : `contract_not_found` (404), `withdrawal_period_over` et
+`contract_ended` (409).

@@ -14,6 +14,9 @@ possible les principes du versionnement sémantique.
 - Plan IA validé et daté par le serveur, avec alerte sur les délais irréalistes.
 - Filtres par responsable, projet, priorité, statut, retard et blocage.
 - Page Abonnement et entonnoir produit interne.
+- Contrat Pro confirmé par e-mail, rétractation et résiliation en ligne sans connexion.
+- Jours fériés français, délais d'attente et dates imposées dans les plans IA.
+- Icônes PNG pour l'écran d'accueil iPhone et l'installation.
 - Identité TaskMiner complète : logo, favicon, métadonnées sociales, manifest et
   préparation PWA.
 - Présentation mobile en cartes pour les tableaux métier.
@@ -33,6 +36,8 @@ possible les principes du versionnement sémantique.
 - Quota IA consommé par les pannes du fournisseur.
 - Données d'un compte visibles après déconnexion dans le même navigateur.
 - Tâches affichées en retard le jour même de leur échéance.
+- Responsable proposé par l'IA parfois perdu, et décalage d'une tâche sans son début.
+- Liens « Ouvrir » des statistiques menant à la liste au lieu de l'élément.
 - Navigation de la Sidebar hors écran retirée de l'ordre de tabulation mobile.
 - Protection globale contre les débordements horizontaux involontaires.
 

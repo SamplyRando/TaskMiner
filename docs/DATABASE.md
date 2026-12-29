@@ -98,6 +98,16 @@ retard à partir du lendemain de son échéance, jamais si elle est terminée.
 - `high`
 - `urgent`
 
+## Contrats Pro
+
+- `subscription_contracts` : un contrat par abonnement Stripe (référence, dates,
+  prix, consentement d'accès immédiat, envoi de la confirmation).
+- `contract_requests` : au plus une rétractation et une résiliation par contrat, avec
+  l'heure de réception, l'application dans Stripe et l'accusé de réception.
+
+Ces preuves survivent à la suppression du compte ou de l'espace de travail
+(`ON DELETE SET NULL`).
+
 ## Conventions
 
 - Les identifiants utilisent le type UUID natif de PostgreSQL et

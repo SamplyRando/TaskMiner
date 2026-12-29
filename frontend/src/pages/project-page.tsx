@@ -183,7 +183,9 @@ function ProjectView({ project }: { project: Project }) {
       to={`/app/ai?project=${project.id}`}
     >
       <Facet className="size-4" />
-      Compléter avec l’IA
+      <span>
+        Compléter<span className="max-sm:sr-only"> avec l’IA</span>
+      </span>
     </Link>
   ) : null;
 
