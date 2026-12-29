@@ -25,6 +25,7 @@ class WorkspaceMemberList(BaseModel):
 class AssignableWorkspaceMemberRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    member_id: UUID
     user_id: UUID
     email: str
     full_name: str | None

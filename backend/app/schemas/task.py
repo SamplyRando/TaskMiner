@@ -139,6 +139,8 @@ class TaskListParams(BaseModel):
         "updated_at",
         "title",
         "due_date",
+        "-due_date",
+        "priority",
         "-priority",
         "position",
         "-created_at",

@@ -60,6 +60,7 @@ class WorkspaceMemberService:
         return AssignableWorkspaceMemberList(
             items=[
                 AssignableWorkspaceMemberRead(
+                    member_id=member.id,
                     user_id=member.user_id,
                     email=member.user.email,
                     full_name=member.user.full_name,
