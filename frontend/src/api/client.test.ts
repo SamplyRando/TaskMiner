@@ -59,7 +59,7 @@ describe("apiClient", () => {
         adapter: createErrorAdapter(401, { detail: "Token expired." }),
       }),
     ).rejects.toMatchObject({
-      message: "Token expired.",
+      message: "Votre session a expiré. Reconnectez-vous.",
       status: 401,
     });
 
@@ -77,7 +77,7 @@ describe("apiClient", () => {
         }),
       }),
     ).rejects.toMatchObject({
-      message: "Field required Invalid email",
+      message: "Certaines informations sont invalides. Vérifiez votre saisie.",
       status: 422,
     });
   });
@@ -95,7 +95,9 @@ describe("apiClient", () => {
         }),
       }),
     ).rejects.toMatchObject({
-      message: "Project limit reached for the Free plan.",
+      message: expect.stringMatching(
+        /^Cet espace de travail a atteint/,
+      ) as string,
       status: 409,
     });
   });

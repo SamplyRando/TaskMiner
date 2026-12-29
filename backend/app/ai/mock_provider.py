@@ -4,6 +4,9 @@ import re
 import unicodedata
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from app.ai.brief_dates import extract_brief_dates
+from app.ai.language import is_likely_french
+from app.ai.mock_plans import FRENCH_PLANS, GENERAL
 from app.ai.provider import AIProviderName, AIProviderResult
 from app.ai.schemas import (
     AIChangeField,
@@ -14,7 +17,7 @@ from app.ai.schemas import (
     AIProjectContext,
     AIProjectPlanRequest,
     AIProjectPlanningContext,
-    AIProjectPlanResponse,
+    AIProjectPlanDraft,
     AIProjectTaskContext,
     AIProjectTaskChange,
 )
@@ -27,15 +30,8 @@ class _TaskTemplate:
     description: str
     priority: TaskPriority
     milestone: str
-    days_before_target: int
+    hours: int
     depends_on: tuple[int, ...] = ()
-
-
-@dataclass(frozen=True)
-class _MilestoneTemplate:
-    name: str
-    description: str
-    days_before_target: int
 
 
 _LAUNCH_TASKS = (
@@ -83,7 +79,7 @@ _LAUNCH_TASKS = (
         "Review remaining risks, approvals, dependencies, and rollback plans.",
         TaskPriority.URGENT,
         "Launch",
-        1,
+        4,
         (4, 5),
     ),
     _TaskTemplate(
@@ -91,7 +87,7 @@ _LAUNCH_TASKS = (
         "Coordinate the final release and communicate launch status to the team.",
         TaskPriority.HIGH,
         "Launch",
-        0,
+        4,
         (6,),
     ),
 )
@@ -133,7 +129,7 @@ _GENERAL_TASKS = (
         "Review completed work against the agreed scope and quality criteria.",
         TaskPriority.HIGH,
         "Validation",
-        3,
+        4,
         (4,),
     ),
     _TaskTemplate(
@@ -141,7 +137,7 @@ _GENERAL_TASKS = (
         "Address open dependencies, decisions, and blockers before completion.",
         TaskPriority.URGENT,
         "Validation",
-        1,
+        4,
         (5,),
     ),
     _TaskTemplate(
@@ -149,44 +145,8 @@ _GENERAL_TASKS = (
         "Confirm delivery, document outcomes, and communicate next actions.",
         TaskPriority.MEDIUM,
         "Completion",
-        0,
+        4,
         (6,),
-    ),
-)
-
-_LAUNCH_MILESTONES = (
-    _MilestoneTemplate(
-        "Scope confirmed",
-        "The launch scope and success criteria are agreed.",
-        12,
-    ),
-    _MilestoneTemplate(
-        "Release candidate ready",
-        "Product preparation and validation are complete.",
-        3,
-    ),
-    _MilestoneTemplate(
-        "Launch complete",
-        "The release is published and communicated.",
-        0,
-    ),
-)
-
-_GENERAL_MILESTONES = (
-    _MilestoneTemplate(
-        "Plan approved",
-        "Scope, deliverables, and responsibilities are confirmed.",
-        12,
-    ),
-    _MilestoneTemplate(
-        "Core work complete",
-        "The primary project deliverables are ready for validation.",
-        3,
-    ),
-    _MilestoneTemplate(
-        "Project complete",
-        "The final output is validated and handed off.",
-        0,
     ),
 )
 
@@ -218,67 +178,118 @@ class MockAIProvider:
         self,
         request: AIProjectPlanRequest,
         context: AIProjectPlanningContext | None = None,
-    ) -> AIProviderResult[AIProjectPlanResponse]:
-        normalized_prompt = request.prompt.casefold()
+    ) -> AIProviderResult[AIProjectPlanDraft]:
+        today = (
+            context.today
+            if context is not None and context.today is not None
+            else datetime.now(timezone.utc).date()
+        )
+        # The mock cannot read a brief like a model does, so any date counts.
+        dates = extract_brief_dates(
+            request.prompt,
+            today,
+            require_deadline_wording=False,
+        )
+        draft = (
+            self._french_draft(request.prompt)
+            if is_likely_french(request.prompt)
+            else self._english_draft(request.prompt)
+        )
+        return AIProviderResult(
+            value=draft.model_copy(
+                update={"start_date": dates.start, "target_date": dates.target}
+            )
+        )
+
+    @classmethod
+    def _french_draft(cls, prompt: str) -> AIProjectPlanDraft:
+        normalized = cls._normalize(prompt)
+        plan = next(
+            (
+                candidate
+                for candidate in FRENCH_PLANS
+                if any(
+                    re.search(rf"\b{keyword}", normalized)
+                    for keyword in candidate.keywords
+                )
+            ),
+            GENERAL,
+        )
+        tasks: list[AIGeneratedTask] = []
+        for phase in plan.phases:
+            tasks.extend(
+                AIGeneratedTask(
+                    title=task.title,
+                    description=task.deliverable,
+                    priority=task.priority,
+                    estimated_hours=task.hours,
+                    milestone=phase.milestone,
+                    order=order,
+                    depends_on=list(task.depends_on),
+                    subtasks=list(task.subtasks),
+                )
+                for order, task in enumerate(phase.tasks, start=len(tasks) + 1)
+            )
+        questions = (
+            [
+                "Quel est le résultat attendu, concrètement ?",
+                "Pour qui réalisez-vous ce projet ?",
+                "Avez-vous une date de livraison ou un budget à respecter ?",
+            ]
+            if len(prompt.split()) < 8
+            else []
+        )
+        return AIProjectPlanDraft(
+            title=plan.title,
+            summary=plan.summary,
+            objectives=list(plan.objectives),
+            tasks=tasks,
+            milestones=[
+                AIGeneratedMilestone(
+                    name=phase.milestone,
+                    phase=phase.phase,
+                    order=order,
+                )
+                for order, phase in enumerate(plan.phases, start=1)
+            ],
+            questions=questions,
+            warnings=[],
+        )
+
+    @staticmethod
+    def _english_draft(prompt: str) -> AIProjectPlanDraft:
+        normalized_prompt = prompt.casefold()
         is_launch_plan = any(
             keyword in normalized_prompt for keyword in _LAUNCH_KEYWORDS
         )
-        task_templates = _LAUNCH_TASKS if is_launch_plan else _GENERAL_TASKS
-        milestone_templates = (
-            _LAUNCH_MILESTONES if is_launch_plan else _GENERAL_MILESTONES
-        )
-
-        members = context.assignable_members if context is not None else []
-        tasks = [
-            AIGeneratedTask(
-                title=template.title,
-                description=template.description,
-                priority=template.priority,
-                suggested_due_date=self._suggested_date(
-                    request.target_date,
-                    template.days_before_target,
-                ),
-                milestone=template.milestone,
-                order=order,
-                depends_on=list(template.depends_on),
-                suggested_assignee_id=(
-                    members[(order - 1) % len(members)].user_id if members else None
-                ),
-            )
-            for order, template in enumerate(task_templates, start=1)
-        ]
-        milestones = [
-            AIGeneratedMilestone(
-                name=template.name,
-                description=template.description,
-                suggested_due_date=self._suggested_date(
-                    request.target_date,
-                    template.days_before_target,
-                ),
-                order=order,
-            )
-            for order, template in enumerate(milestone_templates, start=1)
-        ]
-
-        summary = (
-            "A structured launch plan covering scope, product preparation, "
-            "quality validation, and go-to-market work."
-            if is_launch_plan
-            else "A structured starting plan covering project scope, execution, "
-            "validation, and handoff."
-        )
-        warnings = (
-            []
-            if request.target_date is not None
-            else ["No target date was provided; suggested due dates are omitted."]
-        )
-        return AIProviderResult(
-            value=AIProjectPlanResponse(
-                summary=summary,
-                tasks=tasks,
-                milestones=milestones,
-                warnings=warnings,
-            )
+        templates = _LAUNCH_TASKS if is_launch_plan else _GENERAL_TASKS
+        phases = list(dict.fromkeys(template.milestone for template in templates))
+        return AIProjectPlanDraft(
+            title="Launch plan" if is_launch_plan else "Project plan",
+            summary=(
+                "A structured launch plan covering scope, product preparation, "
+                "quality validation, and go-to-market work."
+                if is_launch_plan
+                else "A structured starting plan covering project scope, execution, "
+                "validation, and handoff."
+            ),
+            tasks=[
+                AIGeneratedTask(
+                    title=template.title,
+                    description=template.description,
+                    priority=template.priority,
+                    estimated_hours=template.hours,
+                    milestone=f"{template.milestone} complete",
+                    order=order,
+                    depends_on=list(template.depends_on),
+                )
+                for order, template in enumerate(templates, start=1)
+            ],
+            milestones=[
+                AIGeneratedMilestone(name=f"{phase} complete", phase=phase, order=order)
+                for order, phase in enumerate(phases, start=1)
+            ],
+            warnings=[],
         )
 
     async def generate_project_change_plan(
@@ -406,15 +417,6 @@ class MockAIProvider:
                 warnings=warnings,
             )
         )
-
-    @staticmethod
-    def _suggested_date(
-        target_date: date | None,
-        days_before_target: int,
-    ) -> date | None:
-        if target_date is None:
-            return None
-        return target_date - timedelta(days=days_before_target)
 
     @staticmethod
     def _normalize(value: str | None) -> str:

@@ -62,6 +62,27 @@ Table : `tasks`
 Chaque tâche appartient obligatoirement à un seul projet. La suppression d'un
 projet supprime ses tâches en cascade.
 
+## Structure de projet
+
+Ajoutée par la migration `a9b4d7e2c5f3`, uniquement additive.
+
+- `projects` : `start_date`, `objectives` (JSONB, liste vide par défaut).
+- `tasks` : `start_date`, `estimated_hours`, `position`, `milestone_id`
+  (`SET NULL` si le jalon est supprimé).
+- `project_milestones` : un jalon clôt une phase (`phase`, `name`, `due_date`,
+  `position`).
+- `task_dependencies` : couple (`task_id`, `depends_on_task_id`). La base refuse
+  l'auto-dépendance ; le service refuse les boucles.
+- `task_subtasks` : liste de contrôle d'une tâche.
+
+Les échéances sont des jours calendaires enregistrés à 12:00 UTC. Une tâche est en
+retard à partir du lendemain de son échéance, jamais si elle est terminée.
+
+## Mesure du parcours
+
+`product_events` contient uniquement `id`, `name`, `user_id` (facultatif),
+`dedupe_key` et `created_at`. Aucun texte saisi n'y est enregistré.
+
 ## Enums PostgreSQL
 
 ### `task_status`
@@ -76,6 +97,16 @@ projet supprime ses tâches en cascade.
 - `medium`
 - `high`
 - `urgent`
+
+## Contrats Pro
+
+- `subscription_contracts` : un contrat par abonnement Stripe (référence, dates,
+  prix, consentement d'accès immédiat, envoi de la confirmation).
+- `contract_requests` : au plus une rétractation et une résiliation par contrat, avec
+  l'heure de réception, l'application dans Stripe et l'accusé de réception.
+
+Ces preuves survivent à la suppression du compte ou de l'espace de travail
+(`ON DELETE SET NULL`).
 
 ## Conventions
 

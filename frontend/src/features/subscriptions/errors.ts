@@ -28,13 +28,13 @@ export const getPlanLimitCode = (error: unknown): PlanLimitCode | null => {
 export const getPlanLimitMessage = (error: unknown): string | undefined => {
   switch (getPlanLimitCode(error)) {
     case "workspace_limit_reached":
-      return "Vous avez atteint le nombre de workspaces autorisé par votre plan.";
+      return "Vous avez atteint le nombre d’espaces de travail prévu par votre offre.";
     case "member_limit_reached":
-      return "Ce workspace a atteint le nombre de membres autorisé par son plan.";
+      return "Cet espace de travail a atteint le nombre de membres prévu par son offre.";
     case "project_limit_reached":
-      return "Ce workspace a atteint le nombre de projets autorisé par son plan.";
+      return "Cet espace de travail a atteint le nombre de projets prévu par son offre.";
     case "ai_quota_reached":
-      return "Le quota mensuel TaskMiner AI de ce workspace est atteint.";
+      return "Le quota mensuel de l’assistant IA est atteint pour cet espace de travail.";
     default:
       return undefined;
   }

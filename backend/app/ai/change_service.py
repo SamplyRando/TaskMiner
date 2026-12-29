@@ -71,6 +71,7 @@ class AIProjectChangePlanService:
                         priority=task.priority,
                         due_date=task.due_date,
                     ),
+                    start_date=task.start_date,
                     assigned_user_id=task.assigned_user_id,
                     assigned_user_name=(
                         task.assigned_user.full_name

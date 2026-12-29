@@ -339,7 +339,7 @@ def test_foreign_project_filter_does_not_reveal_project(
         {"skip": -1},
         {"limit": 0},
         {"limit": 101},
-        {"sort": "priority"},
+        {"sort": "status"},
         {"sort": "-unknown"},
         {"search": ""},
         {"status": "INVALID STATUS"},
@@ -360,3 +360,40 @@ def test_task_list_rejects_invalid_parameters(
     )
 
     assert response.status_code == 422
+
+
+def test_task_listing_sorts_by_priority_and_due_day(
+    client: TestClient,
+    user: RegisteredUser,
+    project_factory: ProjectFactory,
+) -> None:
+    project = project_factory.create(user)
+    for title, priority, day in (
+        ("low", "low", 3),
+        ("urgent", "urgent", 1),
+        ("medium", "medium", None),
+        ("high", "high", 2),
+    ):
+        response = client.post(
+            f"/api/v1/projects/{project.id}/tasks",
+            headers=user.headers,
+            json={
+                "title": title,
+                "priority": priority,
+                "due_date": f"2030-01-0{day}T12:00:00Z" if day else None,
+            },
+        )
+        assert response.status_code == 201
+
+    def titles(sort: str) -> list[str]:
+        response = client.get(
+            "/api/v1/tasks", headers=user.headers, params={"sort": sort}
+        )
+        assert response.status_code == 200
+        return [item["title"] for item in response.json()["items"]]
+
+    assert titles("-priority") == ["urgent", "high", "medium", "low"]
+    assert titles("priority") == ["low", "medium", "high", "urgent"]
+    # A task without a date comes last, whatever the direction.
+    assert titles("due_date") == ["urgent", "high", "low", "medium"]
+    assert titles("-due_date") == ["low", "high", "urgent", "medium"]

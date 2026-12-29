@@ -136,6 +136,19 @@ describe("Meta Pixel", () => {
     expect(JSON.stringify(queuedCalls())).not.toContain("secret-reset-token");
   });
 
+  it.each(["/retractation", "/resiliation"])(
+    "never loads on %s, which carries a contract reference",
+    (path) => {
+      const pixel = createPixel();
+      visit(`${path}#TM-7K3M-9PQR-2WXY`);
+
+      pixel.update(true);
+      pixel.trackPageView(path);
+
+      expect(pixelScripts()).toHaveLength(0);
+    },
+  );
+
   it("pauses on a token URL reached in the app, then resumes", () => {
     const pixel = createPixel();
     pixel.update(true);

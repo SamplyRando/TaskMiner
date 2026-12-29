@@ -150,7 +150,7 @@ export const RecentTasks = memo(function RecentTasks({
             <Link
               aria-label={`Ouvrir la tâche ${row.original.title}`}
               className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
-              to="/app/tasks"
+              to={`/app/tasks?task=${row.original.id}`}
             >
               Ouvrir
               <ArrowUpRight aria-hidden="true" className="size-3.5" />

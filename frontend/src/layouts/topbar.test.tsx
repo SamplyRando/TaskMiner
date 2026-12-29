@@ -20,7 +20,6 @@ const renderTopbar = (topbar: React.ReactElement) =>
 
 const defaultProps = {
   activeWorkspaceId: workspaceFixture.id,
-  isWorkspacePending: false,
   onMenuClick: () => undefined,
   onWorkspaceChange: () => undefined,
   workspaces: [workspaceFixture],
@@ -61,11 +60,11 @@ describe("Topbar", () => {
       />,
     );
 
-    const selector = screen.getByRole("combobox", {
-      name: "Workspace actif",
+    const trigger = screen.getByRole("button", {
+      name: new RegExp(workspaceFixture.name),
     });
-    expect(selector).toHaveValue(workspaceFixture.id);
-    await user.selectOptions(selector, invitedWorkspace.id);
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: /invité/ }));
     expect(onWorkspaceChange).toHaveBeenCalledWith(invitedWorkspace.id);
   });
 });

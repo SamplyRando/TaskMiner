@@ -1,5 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 
 import { FormError } from "@/components/form-error";
@@ -13,12 +12,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import {
   type ProjectFormValues,
   projectFormSchema,
+  splitObjectives,
 } from "@/features/projects/schemas";
+import { fromCalendarDay, toCalendarDay } from "@/lib/format";
 import type { Project, ProjectInput } from "@/types/project";
 
 type ProjectFormDialogProps = {
@@ -31,123 +31,152 @@ type ProjectFormDialogProps = {
   project?: Project | null;
 };
 
-export function ProjectFormDialog({
-  error,
-  errorMessage,
-  isPending,
-  onOpenChange,
-  onSubmit,
-  open,
-  project,
-}: ProjectFormDialogProps) {
-  const isEditing = Boolean(project);
-  const form = useForm<ProjectFormValues>({
-    defaultValues: { description: "", due_date: "", name: "" },
-    mode: "onChange",
-    resolver: zodResolver(projectFormSchema),
-  });
-
-  useEffect(() => {
-    if (open) {
-      form.reset({
-        description: project?.description ?? "",
-        due_date: project?.due_date?.slice(0, 10) ?? "",
-        name: project?.name ?? "",
-      });
-    }
-  }, [form, open, project]);
-
-  const handleSubmit = form.handleSubmit(async (values) => {
-    await onSubmit({
-      description: values.description.trim() || null,
-      due_date: values.due_date
-        ? new Date(`${values.due_date}T00:00:00.000Z`).toISOString()
-        : null,
-      name: values.name.trim(),
-    });
-  });
-
+export function ProjectFormDialog(props: ProjectFormDialogProps) {
+  const { onOpenChange, open, project } = props;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {isEditing ? "Modifier le projet" : "Créer un projet"}
+            {project ? "Modifier le projet" : "Nouveau projet"}
           </DialogTitle>
           <DialogDescription>
-            {isEditing
-              ? "Mettez à jour les informations de ce projet."
-              : "Ajoutez un projet à votre workspace principal."}
+            {project
+              ? "Ces informations sont visibles par toute l’équipe."
+              : "Un nom suffit pour commencer. Le reste peut attendre."}
           </DialogDescription>
         </DialogHeader>
-
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="project-name">
-              Nom
-            </label>
-            <Input
-              id="project-name"
-              autoFocus
-              aria-invalid={Boolean(form.formState.errors.name)}
-              {...form.register("name")}
-            />
-            {form.formState.errors.name ? (
-              <p className="text-destructive text-sm">
-                {form.formState.errors.name.message}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="project-due-date">
-              Échéance
-            </label>
-            <Input
-              id="project-due-date"
-              type="date"
-              {...form.register("due_date")}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label
-              className="text-sm font-medium"
-              htmlFor="project-description"
-            >
-              Description
-            </label>
-            <Textarea
-              id="project-description"
-              rows={4}
-              {...form.register("description")}
-            />
-            {form.formState.errors.description ? (
-              <p className="text-destructive text-sm">
-                {form.formState.errors.description.message}
-              </p>
-            ) : null}
-          </div>
-
-          <FormError error={error} message={errorMessage} />
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                onOpenChange(false);
-              }}
-            >
-              Annuler
-            </Button>
-            <Button type="submit" disabled={isPending}>
-              {isPending ? <Spinner className="mr-2" /> : null}
-              {isEditing ? "Enregistrer" : "Créer"}
-            </Button>
-          </DialogFooter>
-        </form>
+        {open ? <ProjectForm {...props} key={project?.id ?? "new"} /> : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ProjectForm({
+  error,
+  errorMessage,
+  isPending,
+  onOpenChange,
+  onSubmit,
+  project,
+}: ProjectFormDialogProps) {
+  const form = useForm<ProjectFormValues>({
+    defaultValues: {
+      description: project?.description ?? "",
+      due_date: toCalendarDay(project?.due_date),
+      name: project?.name ?? "",
+      objectives: (project?.objectives ?? []).join("\n"),
+      start_date: toCalendarDay(project?.start_date),
+    },
+    mode: "onTouched",
+    resolver: zodResolver(projectFormSchema),
+  });
+  const { errors } = form.formState;
+  const handleSubmit = form.handleSubmit(async (values) => {
+    await onSubmit({
+      description: values.description.trim() || null,
+      due_date: fromCalendarDay(values.due_date),
+      name: values.name.trim(),
+      objectives: splitObjectives(values.objectives),
+      start_date: fromCalendarDay(values.start_date),
+    });
+  });
+
+  return (
+    <form className="space-y-4" noValidate onSubmit={handleSubmit}>
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium" htmlFor="project-name">
+          Nom
+        </label>
+        <Input
+          aria-describedby={errors.name ? "project-name-error" : undefined}
+          aria-invalid={Boolean(errors.name)}
+          autoFocus
+          id="project-name"
+          {...form.register("name")}
+        />
+        {errors.name ? (
+          <p className="text-destructive text-sm" id="project-name-error">
+            {errors.name.message}
+          </p>
+        ) : null}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium" htmlFor="project-start-date">
+            Démarrage
+          </label>
+          <Input
+            id="project-start-date"
+            type="date"
+            {...form.register("start_date")}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium" htmlFor="project-due-date">
+            Livraison
+          </label>
+          <Input
+            aria-describedby={errors.due_date ? "project-due-error" : undefined}
+            aria-invalid={Boolean(errors.due_date)}
+            id="project-due-date"
+            type="date"
+            {...form.register("due_date")}
+          />
+          {errors.due_date ? (
+            <p className="text-destructive text-sm" id="project-due-error">
+              {errors.due_date.message}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium" htmlFor="project-description">
+          Description
+        </label>
+        <Textarea
+          id="project-description"
+          rows={3}
+          {...form.register("description")}
+        />
+        {errors.description ? (
+          <p className="text-destructive text-sm">
+            {errors.description.message}
+          </p>
+        ) : null}
+      </div>
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium" htmlFor="project-objectives">
+          Objectifs (un par ligne)
+        </label>
+        <Textarea
+          id="project-objectives"
+          rows={3}
+          {...form.register("objectives")}
+        />
+        {errors.objectives ? (
+          <p className="text-destructive text-sm">
+            {errors.objectives.message}
+          </p>
+        ) : null}
+      </div>
+
+      <FormError error={error} message={errorMessage} />
+
+      <DialogFooter>
+        <Button
+          onClick={() => {
+            onOpenChange(false);
+          }}
+          type="button"
+          variant="outline"
+        >
+          Annuler
+        </Button>
+        <Button isLoading={isPending} type="submit">
+          {project ? "Enregistrer" : "Créer le projet"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

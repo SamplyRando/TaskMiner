@@ -17,6 +17,11 @@ export const listTasks = async (
   return response.data;
 };
 
+export const getTask = async (taskId: string): Promise<Task> => {
+  const response = await apiClient.get<Task>(`/tasks/${taskId}`);
+  return response.data;
+};
+
 export const createTask = async (
   projectId: string,
   data: TaskInput,

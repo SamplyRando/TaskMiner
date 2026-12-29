@@ -24,8 +24,8 @@ const notificationOptions: {
 }[] = [
   {
     key: "notify_activity_feed",
-    label: "Activity Feed",
-    description: "Événements importants de vos workspaces.",
+    label: "Activité",
+    description: "Événements importants de vos espaces de travail.",
   },
   {
     key: "notify_audit",
@@ -71,7 +71,7 @@ export function NotificationsPanel({
   const update = useUpdateUserPreferences();
   return (
     <SettingsSectionCard
-      description="Choisissez les événements que TaskMiner doit signaler. Les canaux e-mail pourront réutiliser ces choix."
+      description="Choisissez les événements que TaskMiner doit signaler. "
       icon={<Bell aria-hidden="true" className="text-primary size-5" />}
       title="Notifications"
     >

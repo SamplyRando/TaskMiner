@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, type ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { ConsentSettingsButton } from "@/features/consent/consent-settings-button";
@@ -11,17 +11,18 @@ type PublicLegalDocumentProps = {
   description: string;
   eyebrow: string;
   title: string;
-  updatedAt: string;
+  updatedAt?: string;
 };
 
 type LegalSectionProps = {
   children: ReactNode;
+  id?: string;
   title: string;
 };
 
-export function LegalSection({ children, title }: LegalSectionProps) {
+export function LegalSection({ children, id, title }: LegalSectionProps) {
   return (
-    <section className="space-y-3">
+    <section className="scroll-mt-24 space-y-3" id={id}>
       <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
         {title}
       </h2>
@@ -57,6 +58,12 @@ export function PublicLegalDocument({
 }: PublicLegalDocumentProps) {
   useDocumentTitle(title);
   usePublicAppearance();
+  const { hash } = useLocation();
+
+  // The router does not scroll to anchors reached from another page.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash]);
 
   return (
     <div className="bg-background text-foreground min-h-screen">
@@ -84,9 +91,11 @@ export function PublicLegalDocument({
             <p className="text-muted-foreground max-w-3xl text-base leading-7 sm:text-lg">
               {description}
             </p>
-            <p className="text-muted-foreground text-sm">
-              Dernière mise à jour : {updatedAt}
-            </p>
+            {updatedAt ? (
+              <p className="text-muted-foreground text-sm">
+                Dernière mise à jour : {updatedAt}
+              </p>
+            ) : null}
           </header>
 
           {children}
@@ -95,7 +104,7 @@ export function PublicLegalDocument({
 
       <footer className="border-border border-t">
         <div className="text-muted-foreground mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <span>© 2026 TaskMiner</span>
+          <span className="shrink-0">© 2026 TaskMiner</span>
           <nav aria-label="Informations légales">
             <ul className="flex flex-wrap gap-x-5 gap-y-2">
               <li>
@@ -120,6 +129,22 @@ export function PublicLegalDocument({
                   to="/terms"
                 >
                   Conditions d’utilisation
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="hover:text-foreground hover:underline"
+                  to="/retractation"
+                >
+                  Renoncer au contrat ici
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="hover:text-foreground hover:underline"
+                  to="/resiliation"
+                >
+                  Résilier votre contrat
                 </Link>
               </li>
               <li>

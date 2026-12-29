@@ -12,8 +12,8 @@ import {
 
 describe("WorkspacePlanCard", () => {
   it.each([
-    [freeSubscriptionFixture, "Plan Free", "2 / 3", "4 / 5", "7 / 25"],
-    [proSubscriptionFixture, "Plan Pro", "2 / 15", "4 / 50", "7 / 500"],
+    [freeSubscriptionFixture, "Offre gratuite", "2 / 3", "4 / 5", "7 / 25"],
+    [proSubscriptionFixture, "TaskMiner Pro", "2 / 15", "4 / 50", "7 / 500"],
   ])(
     "renders plan and backend-provided usage",
     (data, planLabel, members, projects, aiUsage) => {
@@ -78,7 +78,7 @@ describe("WorkspacePlanCard", () => {
     });
 
     expect(
-      screen.getByText("Prochain renouvellement le 6 octobre 2026"),
+      screen.getByText("Renouvellement automatique le 6 octobre 2026."),
     ).toBeInTheDocument();
   });
 
@@ -93,10 +93,12 @@ describe("WorkspacePlanCard", () => {
       });
 
       expect(
-        screen.getByText("Annulation prévue le 6 octobre 2026"),
+        screen.getByText(
+          "Résiliation enregistrée : l’accès Pro reste ouvert jusqu’au 6 octobre 2026.",
+        ),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/Prochain renouvellement/)).toBeNull();
-      expect(screen.getByText("Plan Pro")).toBeInTheDocument();
+      expect(screen.queryByText(/Renouvellement automatique/)).toBeNull();
+      expect(screen.getByText("TaskMiner Pro")).toBeInTheDocument();
       expect(screen.getByText("2 / 15")).toBeInTheDocument();
       expect(screen.getByText("4 / 50")).toBeInTheDocument();
       expect(screen.getByText("7 / 500")).toBeInTheDocument();
@@ -135,9 +137,9 @@ describe("WorkspacePlanCard", () => {
     );
 
     expect(
-      screen.getByText("Prochain renouvellement le 6 octobre 2026"),
+      screen.getByText("Renouvellement automatique le 6 octobre 2026."),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Annulation prévue/)).toBeNull();
+    expect(screen.queryByText(/Résiliation enregistrée/)).toBeNull();
   });
 
   it("does not expose billing actions to non-owners", () => {
@@ -160,7 +162,7 @@ describe("WorkspacePlanCard", () => {
 
     expect(screen.getByRole("button", { name: "Passer à Pro" })).toBeDisabled();
     expect(
-      screen.getByText(/facturation en ligne est momentanément indisponible/i),
+      screen.getByText(/paiement en ligne est momentanément indisponible/i),
     ).toBeInTheDocument();
   });
 

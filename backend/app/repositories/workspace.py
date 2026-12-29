@@ -114,6 +114,19 @@ class WorkspaceRepository:
         )
         return list(self.session.scalars(statement).unique().all())
 
+    def has_deleted_owned(self, owner: User) -> bool:
+        return (
+            self.session.scalar(
+                select(Workspace.id)
+                .where(
+                    Workspace.owner_id == owner.id,
+                    Workspace.deleted_at.is_not(None),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
     def list_recoverable_by_owner(
         self,
         owner: User,

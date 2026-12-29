@@ -1,6 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ScanSearch } from "lucide-react";
-import { useEffect, useRef } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { FormError } from "@/components/form-error";
@@ -20,7 +19,6 @@ import {
 } from "@/features/ai/schemas";
 import { getAIGenerationErrorMessage } from "@/features/ai/error-message";
 import type { Project } from "@/types/project";
-import type { Workspace } from "@/types/workspace";
 
 type AIProjectChangeFormProps = {
   error: unknown;
@@ -28,12 +26,9 @@ type AIProjectChangeFormProps = {
   isPending: boolean;
   isProjectsError: boolean;
   isProjectsPending: boolean;
-  isWorkspacesPending: boolean;
+  isQuotaReached?: boolean;
   onSubmit: (values: AIProjectChangeFormValues) => Promise<void>;
-  onWorkspaceChange: (workspaceId: string) => void;
   projects: Project[];
-  quotaReachedWorkspaceId?: string | null;
-  workspaces: Workspace[];
 };
 
 const CHANGE_PROMPT_EXAMPLES = [
@@ -48,41 +43,20 @@ export function AIProjectChangeForm({
   isPending,
   isProjectsError,
   isProjectsPending,
-  isWorkspacesPending,
+  isQuotaReached = false,
   onSubmit,
-  onWorkspaceChange,
   projects,
-  quotaReachedWorkspaceId = null,
-  workspaces,
 }: AIProjectChangeFormProps) {
   const form = useForm<AIProjectChangeFormValues>({
     defaultValues: initialValues,
     mode: "onChange",
     resolver: zodResolver(aiProjectChangeFormSchema),
   });
-  const workspaceId = useWatch({ control: form.control, name: "workspaceId" });
   const instruction = useWatch({
     control: form.control,
     name: "instruction",
   });
-  const previousWorkspaceId = useRef(initialValues.workspaceId);
-
-  useEffect(() => {
-    if (!workspaceId) return;
-    if (
-      previousWorkspaceId.current &&
-      previousWorkspaceId.current !== workspaceId
-    ) {
-      form.setValue("projectId", "", { shouldValidate: true });
-    }
-    previousWorkspaceId.current = workspaceId;
-    onWorkspaceChange(workspaceId);
-  }, [form, onWorkspaceChange, workspaceId]);
-
   const submit = form.handleSubmit(onSubmit);
-  const isQuotaReached =
-    Boolean(workspaceId) && workspaceId === quotaReachedWorkspaceId;
-
   return (
     <Card>
       <CardHeader>
@@ -94,34 +68,7 @@ export function AIProjectChangeForm({
       </CardHeader>
       <CardContent>
         <form className="space-y-5" onSubmit={submit}>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <label
-                className="text-sm font-medium"
-                htmlFor="ai-change-workspace"
-              >
-                Workspace
-              </label>
-              <Select
-                aria-invalid={Boolean(form.formState.errors.workspaceId)}
-                disabled={isWorkspacesPending || workspaces.length === 0}
-                id="ai-change-workspace"
-                {...form.register("workspaceId")}
-              >
-                <option value="">Sélectionner un workspace</option>
-                {workspaces.map((workspace) => (
-                  <option key={workspace.id} value={workspace.id}>
-                    {workspace.name}
-                  </option>
-                ))}
-              </Select>
-              {form.formState.errors.workspaceId ? (
-                <p className="text-destructive text-sm">
-                  {form.formState.errors.workspaceId.message}
-                </p>
-              ) : null}
-            </div>
-
+          <div>
             <div className="space-y-2">
               <label
                 className="text-sm font-medium"
@@ -131,7 +78,7 @@ export function AIProjectChangeForm({
               </label>
               <Select
                 aria-invalid={Boolean(form.formState.errors.projectId)}
-                disabled={!workspaceId || isProjectsPending || isProjectsError}
+                disabled={isProjectsPending || isProjectsError}
                 id="ai-change-project"
                 {...form.register("projectId")}
               >
@@ -149,7 +96,7 @@ export function AIProjectChangeForm({
               ) : null}
               {isProjectsError ? (
                 <p className="text-destructive text-sm">
-                  Impossible de charger les projets de ce workspace.
+                  Impossible de charger vos projets.
                 </p>
               ) : null}
             </div>
@@ -225,7 +172,7 @@ export function AIProjectChangeForm({
 
           {isQuotaReached ? (
             <p className="text-destructive text-sm" role="alert">
-              Le quota mensuel TaskMiner AI de ce workspace est atteint.
+              Vos requêtes IA du mois sont utilisées.
             </p>
           ) : null}
 

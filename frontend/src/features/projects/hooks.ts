@@ -8,26 +8,44 @@ import {
 import {
   addProjectStatus,
   createProject,
+  createProjectMilestone,
+  deleteProjectMilestone,
   deleteProjectStatus,
   deleteProject,
   duplicateProject,
+  getProject,
   importProjectTemplate,
   listProjects,
   reorderProjectStatuses,
+  updateProjectMilestone,
   updateProjectStatus,
   updateProject,
 } from "@/api/projects";
 import { workspaceKeys } from "@/features/workspaces/hooks";
 import { subscriptionKeys } from "@/features/subscriptions/hooks";
 import type { PaginatedResponse } from "@/types/pagination";
-import type { Project, ProjectInput, ProjectListParams } from "@/types/project";
+import type {
+  Project,
+  ProjectInput,
+  ProjectListParams,
+  ProjectMilestoneInput,
+} from "@/types/project";
 
 export const projectKeys = {
   all: ["projects"] as const,
   lists: () => [...projectKeys.all, "list"] as const,
   list: (params: ProjectListParams) =>
     [...projectKeys.lists(), params] as const,
+  detail: (projectId: string) =>
+    [...projectKeys.all, "detail", projectId] as const,
 };
+
+export const useProject = (projectId: string | null) =>
+  useQuery({
+    enabled: projectId !== null,
+    queryKey: projectKeys.detail(projectId ?? ""),
+    queryFn: () => getProject(projectId ?? ""),
+  });
 
 export const useProjects = (params: ProjectListParams, enabled = true) =>
   useQuery({
@@ -243,6 +261,32 @@ export const useDeleteProjectStatus = () => {
       projectId: string;
       replacementStatus?: string;
     }) => deleteProjectStatus(projectId, key, replacementStatus),
+    onSuccess: () => invalidateProjectCreation(queryClient),
+  });
+};
+
+export const useSaveProjectMilestone = (projectId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      data,
+      milestoneId,
+    }: {
+      data: ProjectMilestoneInput;
+      milestoneId: string | null;
+    }) =>
+      milestoneId
+        ? updateProjectMilestone(projectId, milestoneId, data)
+        : createProjectMilestone(projectId, data),
+    onSuccess: () => invalidateProjectCreation(queryClient),
+  });
+};
+
+export const useDeleteProjectMilestone = (projectId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (milestoneId: string) =>
+      deleteProjectMilestone(projectId, milestoneId),
     onSuccess: () => invalidateProjectCreation(queryClient),
   });
 };

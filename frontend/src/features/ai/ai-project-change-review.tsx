@@ -278,7 +278,8 @@ export function AIProjectChangeReview({
               </div>
               <CardDescription>
                 Vous pouvez exclure une tâche ou ajuster chaque valeur « Après
-                ».
+                ». Une tâche dont l’échéance est déplacée garde sa durée : sa
+                date de début suit.
               </CardDescription>
             </CardHeader>
             <CardContent>

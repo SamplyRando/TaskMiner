@@ -1,416 +1,340 @@
-import {
-  AlarmClock,
-  BarChart3,
-  BriefcaseBusiness,
-  CalendarCheck2,
-  CalendarClock,
-  CheckCircle2,
-  FolderKanban,
-  Gauge,
-  ListTodo,
-  Timer,
-} from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { ArrowRight, Check } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
-import { ActivityList } from "@/components/dashboard/activity-list";
-import { DashboardCharts } from "@/components/dashboard/dashboard-charts";
-import { DashboardFilters } from "@/components/dashboard/dashboard-filters";
-import { DashboardSkeleton } from "@/components/dashboard/dashboard-skeleton";
-import { DistributionOverview } from "@/components/dashboard/distribution-overview";
-import { KpiCard } from "@/components/dashboard/kpi-card";
-import { PriorityDistribution } from "@/components/dashboard/priority-distribution";
-import { QuickStats } from "@/components/dashboard/quick-stats";
-import { RecentProjects } from "@/components/dashboard/recent-projects";
-import { RecentTasks } from "@/components/dashboard/recent-tasks";
-import { StatusDistribution } from "@/components/dashboard/status-distribution";
-import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { useDashboard, useDashboardProjects } from "@/features/dashboard/hooks";
-import { useUserPreferences } from "@/features/settings/hooks";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ProjectBriefComposer } from "@/features/ai/project-brief-composer";
+import { useHome } from "@/features/dashboard/hooks";
+import { useCreateProject } from "@/features/projects/hooks";
+import { ProjectFormDialog } from "@/features/projects/project-form-dialog";
+import { ProjectProgress } from "@/features/projects/project-progress";
+import { getPlanLimitMessage } from "@/features/subscriptions/errors";
+import { TaskSummaryRow } from "@/features/tasks/task-summary-row";
+import { useWorkspacePermissions } from "@/features/workspaces/permissions-hooks";
 import { useActiveWorkspace } from "@/hooks/use-active-workspace";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useSessionState } from "@/hooks/use-session-state";
+import { formatCalendarDay } from "@/lib/format";
+import { useAIDraftStore } from "@/store/ai-draft-store";
 import { useAuthStore } from "@/store/auth-store";
-import type {
-  DashboardParams,
-  DashboardProjectListParams,
-  DashboardProjectSort,
-} from "@/types/dashboard";
-
-const initialFilters: DashboardParams = {
-  activity_limit: 8,
-  period: "30d",
-};
-
-const periodLabels = {
-  "7d": "7 jours",
-  "30d": "30 jours",
-  "90d": "90 jours",
-} as const;
+import type { HomeData, HomeTaskGroup } from "@/types/dashboard";
+import type { ProjectInput } from "@/types/project";
 
 export function HomePage() {
-  const currentUser = useAuthStore((state) => state.currentUser);
-  const workspace = useActiveWorkspace();
-  const preferences = useUserPreferences();
-  const defaultPeriodApplied = useRef(false);
-  const [filters, setFilters] = useSessionState<DashboardParams>(
-    "taskminer-dashboard-filters",
-    initialFilters,
-  );
-  const [projectSearch, setProjectSearch] = useSessionState(
-    "taskminer-dashboard-project-search",
-    "",
-  );
-  const [projectSort, setProjectSort] = useSessionState<DashboardProjectSort>(
-    "taskminer-dashboard-project-sort",
-    "-created_at",
-  );
-  const [projectOffset, setProjectOffset] = useSessionState(
-    "taskminer-dashboard-project-offset",
-    0,
-  );
+  const navigate = useNavigate();
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const home = useHome(activeWorkspaceId);
+  const permissions = useWorkspacePermissions(activeWorkspaceId);
+  const createProject = useCreateProject();
+  const [formOpen, setFormOpen] = useState(false);
+  const canCreate = permissions.data?.permissions.manage_projects ?? false;
 
-  const scopedFilters = useMemo<DashboardParams>(() => {
-    const workspaceChanged =
-      filters.workspace_id !== workspace.activeWorkspaceId;
-    return {
-      activity_limit: filters.activity_limit,
-      period: filters.period,
-      ...(workspace.activeWorkspaceId
-        ? { workspace_id: workspace.activeWorkspaceId }
-        : {}),
-      ...(!workspaceChanged && filters.project_id
-        ? { project_id: filters.project_id }
-        : {}),
-      ...(!workspaceChanged && filters.user_id
-        ? { user_id: filters.user_id }
-        : {}),
-    };
-  }, [filters, workspace.activeWorkspaceId]);
-
-  useEffect(() => {
-    const activeWorkspaceId = workspace.activeWorkspaceId;
-    if (
-      activeWorkspaceId === null ||
-      filters.workspace_id === activeWorkspaceId
-    ) {
-      return;
-    }
-    setFilters((current) => ({
-      activity_limit: current.activity_limit,
-      period: current.period,
-      workspace_id: activeWorkspaceId,
-    }));
-    setProjectOffset(0);
-  }, [
-    filters.workspace_id,
-    setFilters,
-    setProjectOffset,
-    workspace.activeWorkspaceId,
-  ]);
-
-  useEffect(() => {
-    if (!preferences.data || defaultPeriodApplied.current) return;
-    defaultPeriodApplied.current = true;
-    const preferredPeriod = `${String(
-      preferences.data.dashboard_period,
-    )}d` as DashboardParams["period"];
-    setFilters((current) =>
-      current.period === preferredPeriod
-        ? current
-        : { ...current, period: preferredPeriod },
-    );
-  }, [preferences.data, setFilters]);
-  const debouncedProjectSearch = useDebouncedValue(projectSearch);
-  const dashboardQuery = useDashboard(
-    scopedFilters,
-    workspace.activeWorkspaceId !== null,
-  );
-  const dashboard = dashboardQuery.data;
-  const projectParams = useMemo<DashboardProjectListParams>(
-    () => ({
-      limit: 5,
-      offset: projectOffset,
-      period: scopedFilters.period,
-      sort: projectSort,
-      ...(scopedFilters.workspace_id
-        ? { workspace_id: scopedFilters.workspace_id }
-        : {}),
-      ...(scopedFilters.project_id
-        ? { project_id: scopedFilters.project_id }
-        : {}),
-      ...(scopedFilters.user_id ? { user_id: scopedFilters.user_id } : {}),
-      ...(debouncedProjectSearch ? { search: debouncedProjectSearch } : {}),
-    }),
-    [
-      debouncedProjectSearch,
-      scopedFilters.period,
-      scopedFilters.project_id,
-      scopedFilters.user_id,
-      scopedFilters.workspace_id,
-      projectOffset,
-      projectSort,
-    ],
-  );
-  const projectsQuery = useDashboardProjects(
-    projectParams,
-    workspace.activeWorkspaceId !== null,
-  );
-
-  const kpis = useMemo(() => {
-    if (!dashboard) {
-      return [];
-    }
-
-    return [
-      {
-        color: "neutral" as const,
-        icon: BriefcaseBusiness,
-        size: "compact" as const,
-        title: "Workspaces",
-        value: dashboard.kpis.workspaces,
-        variation: dashboard.kpis.variations.workspaces,
-      },
-      {
-        color: "neutral" as const,
-        icon: FolderKanban,
-        size: "compact" as const,
-        title: "Projets",
-        value: dashboard.kpis.projects,
-        variation: dashboard.kpis.variations.projects,
-      },
-      {
-        color: "violet" as const,
-        icon: ListTodo,
-        size: "primary" as const,
-        title: "Tâches",
-        value: dashboard.kpis.tasks,
-        variation: dashboard.kpis.variations.tasks,
-      },
-      {
-        color: "emerald" as const,
-        icon: CheckCircle2,
-        size: "primary" as const,
-        title: "Tâches terminées",
-        value: dashboard.kpis.completed,
-        variation: dashboard.kpis.variations.completed,
-      },
-      {
-        color: "rose" as const,
-        icon: AlarmClock,
-        size: "primary" as const,
-        title: "Tâches en retard",
-        tooltip: "Tâches non terminées dont l’échéance est dépassée.",
-        value: dashboard.kpis.overdue,
-        variation: null,
-      },
-      {
-        color: "amber" as const,
-        icon: CalendarClock,
-        size: "compact" as const,
-        title: "À échéance aujourd’hui",
-        tooltip: "Tâches non terminées arrivant à échéance aujourd’hui.",
-        value: dashboard.kpis.due_today,
-        variation: null,
-      },
-      {
-        color: "neutral" as const,
-        icon: CalendarCheck2,
-        size: "compact" as const,
-        title: "À échéance cette semaine",
-        tooltip: "Tâches non terminées dues avant la fin de la semaine.",
-        value: dashboard.kpis.due_this_week,
-        variation: null,
-      },
-      {
-        color: "blue" as const,
-        icon: Gauge,
-        size: "primary" as const,
-        title: "Taux de complétion",
-        tooltip: "Part des tâches actives actuellement terminées.",
-        value: `${dashboard.kpis.completion_rate.toLocaleString("fr-FR")}%`,
-        variation: dashboard.kpis.variations.completion_rate,
-      },
-      {
-        color: "neutral" as const,
-        icon: Timer,
-        size: "compact" as const,
-        title: "Temps moyen de clôture",
-        tooltip:
-          "Durée moyenne entre création et dernière clôture des tâches terminées.",
-        value: `${dashboard.kpis.average_completion_hours.toLocaleString("fr-FR")} h`,
-        variation: dashboard.kpis.variations.average_completion_hours,
-      },
-      {
-        color: "neutral" as const,
-        icon: BarChart3,
-        size: "compact" as const,
-        title: "Tâches par projet",
-        tooltip: "Nombre moyen de tâches actives par projet actif.",
-        value: dashboard.kpis.average_tasks_per_project.toLocaleString("fr-FR"),
-        variation: dashboard.kpis.variations.average_tasks_per_project,
-      },
-    ];
-  }, [dashboard]);
-
-  if (dashboardQuery.isError || workspace.isError) {
+  if (!activeWorkspaceId || home.isLoading || permissions.isLoading) {
+    return <HomeSkeleton />;
+  }
+  if (!home.data) {
     return (
-      <ErrorState
-        error={dashboardQuery.error ?? workspace.error}
-        onRetry={() => {
-          void dashboardQuery.refetch();
-          void workspace.refetch();
-        }}
-      />
+      <ErrorState error={home.error} onRetry={() => void home.refetch()} />
     );
   }
 
-  if (!workspace.isPending && workspace.workspaces.length === 0) {
-    return (
-      <EmptyState
-        description="Créez un workspace pour afficher un dashboard dédié."
-        title="Aucun workspace"
-      />
-    );
-  }
-
-  if (!dashboard) {
-    return <DashboardSkeleton />;
-  }
-
-  const firstName = currentUser?.full_name?.trim().split(/\s+/)[0];
+  const openManual = () => {
+    createProject.reset();
+    setFormOpen(true);
+  };
+  const handleCreate = async (data: ProjectInput) => {
+    try {
+      const project = await createProject.mutateAsync({
+        data,
+        workspaceId: activeWorkspaceId,
+      });
+      await navigate(`/app/projects/${project.id}`);
+    } catch {
+      // The mutation keeps the error, shown in the dialog.
+    }
+  };
+  const composer = {
+    onGenerated: () => {
+      void navigate("/app/ai");
+    },
+    workspaceId: activeWorkspaceId,
+  };
+  const isFirstVisit = home.data.project_total === 0;
+  const manualButton = (
+    <Button
+      onClick={openManual}
+      size={isFirstVisit ? "lg" : "default"}
+      type="button"
+      variant="outline"
+    >
+      Créer un projet manuellement
+    </Button>
+  );
 
   return (
-    <div className="min-w-0 space-y-8">
-      <header className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="text-page-title">
-            Bonjour{firstName ? `, ${firstName}` : ""}
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Vue d’ensemble du workspace actif, actualisée toutes les 30
-            secondes.
-          </p>
-        </div>
-        {dashboardQuery.isFetching ? (
-          <p aria-live="polite" className="text-muted-foreground text-xs">
-            Actualisation…
-          </p>
-        ) : null}
+    <>
+      {isFirstVisit ? (
+        <FirstProject
+          canCreate={canCreate}
+          composer={
+            <ProjectBriefComposer
+              {...composer}
+              labelledBy="home-title"
+              secondaryAction={manualButton}
+            />
+          }
+        />
+      ) : (
+        <Today
+          composer={
+            canCreate ? (
+              <ProjectBriefComposer
+                {...composer}
+                compact
+                labelledBy="home-new-project"
+                secondaryAction={manualButton}
+              />
+            ) : null
+          }
+          data={home.data}
+        />
+      )}
+      <ProjectFormDialog
+        error={createProject.error}
+        errorMessage={getPlanLimitMessage(createProject.error)}
+        isPending={createProject.isPending}
+        onOpenChange={setFormOpen}
+        onSubmit={handleCreate}
+        open={formOpen}
+      />
+    </>
+  );
+}
+
+function DraftReminder() {
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const draft = useAIDraftStore((state) => state.draft);
+  if (draft?.workspaceId !== activeWorkspaceId) return null;
+  const name =
+    draft.reviewValues?.projectName ?? draft.plan.title ?? "Sans titre";
+  return (
+    <Link
+      className="border-brand-border bg-brand-subtle hover:border-brand rounded-card flex items-center justify-between gap-3 border px-4 py-3 text-sm transition-colors duration-150"
+      to="/app/ai"
+    >
+      <span className="min-w-0">
+        <span className="font-medium">Proposition en attente : </span>
+        <span className="break-words">{name}</span>
+      </span>
+      <span className="text-brand flex shrink-0 items-center gap-1 font-medium">
+        Reprendre <ArrowRight aria-hidden="true" className="size-4" />
+      </span>
+    </Link>
+  );
+}
+
+function FirstProject({
+  canCreate,
+  composer,
+}: {
+  canCreate: boolean;
+  composer: ReactNode;
+}) {
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 pt-4 sm:pt-12">
+      <header className="space-y-2 sm:text-center">
+        <h1
+          className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl"
+          id="home-title"
+        >
+          {canCreate
+            ? "Sur quoi souhaitez-vous travailler ?"
+            : "Aucun projet pour le moment"}
+        </h1>
+        <p className="text-muted-foreground text-base text-pretty sm:text-lg">
+          {canCreate
+            ? "Décrivez votre projet, TaskMiner vous propose un premier plan de travail."
+            : "Les projets de l’équipe apparaîtront ici. Seuls les administrateurs et le propriétaire peuvent en créer."}
+        </p>
+      </header>
+      {canCreate ? (
+        <>
+          <DraftReminder />
+          {composer}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+const longToday = (): string => {
+  const label = new Intl.DateTimeFormat("fr-FR", {
+    day: "numeric",
+    month: "long",
+    weekday: "long",
+  }).format(new Date());
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};
+
+function Today({ composer, data }: { composer: ReactNode; data: HomeData }) {
+  const fullName = useAuthStore((state) => state.currentUser?.full_name);
+  const firstName = fullName?.trim().split(/\s+/)[0];
+  const nothingUrgent = data.overdue.total === 0 && data.today.total === 0;
+
+  return (
+    <div className="space-y-8">
+      <header>
+        <p className="text-muted-foreground text-sm">{longToday()}</p>
+        <h1 className="text-page-title">
+          Bonjour{firstName ? ` ${firstName}` : ""}
+        </h1>
       </header>
 
-      <DashboardFilters
-        filters={scopedFilters}
-        onChange={(nextFilters) => {
-          setProjectOffset(0);
-          if (
-            nextFilters.workspace_id &&
-            nextFilters.workspace_id !== workspace.activeWorkspaceId
-          ) {
-            workspace.selectWorkspace(nextFilters.workspace_id);
-          }
-          setFilters(nextFilters);
-        }}
-        options={dashboard.filter_options}
-      />
-
-      <section
-        aria-label="Indicateurs clés"
-        className="bg-border rounded-card grid gap-px overflow-hidden border shadow-xs"
-      >
-        <div className="bg-border grid gap-px sm:grid-cols-2 xl:grid-cols-4">
-          {kpis
-            .filter((kpi) => kpi.size === "primary")
-            .map((kpi) => (
-              <KpiCard {...kpi} key={kpi.title} />
-            ))}
-        </div>
-        <div className="bg-border grid grid-cols-2 gap-px md:grid-cols-3 xl:grid-cols-6">
-          {kpis
-            .filter((kpi) => kpi.size === "compact")
-            .map((kpi) => (
-              <KpiCard {...kpi} key={kpi.title} />
-            ))}
-        </div>
-      </section>
-
-      <section className="grid min-w-0 gap-4 lg:grid-cols-2">
-        <StatusDistribution items={dashboard.status_distribution} />
-        <PriorityDistribution items={dashboard.priority_distribution} />
-      </section>
-
-      <DashboardCharts
-        periodLabel={periodLabels[scopedFilters.period]}
-        priorities={dashboard.priority_distribution}
-        statuses={dashboard.status_distribution}
-        trends={dashboard.trends}
-      />
-
-      <DistributionOverview
-        assignees={dashboard.assignee_distribution}
-        events={dashboard.event_distribution}
-        projects={dashboard.project_distribution}
-      />
-
-      <QuickStats stats={dashboard.quick_stats} />
-
-      <section className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <ActivityList
-          items={dashboard.recent_activities}
-          limit={scopedFilters.activity_limit}
-          onLimitChange={(activityLimit) => {
-            setFilters((current) => ({
-              ...current,
-              activity_limit: activityLimit,
-            }));
-          }}
-        />
-        {projectsQuery.isError ? (
-          <ErrorState
-            error={projectsQuery.error}
-            onRetry={() => void projectsQuery.refetch()}
-          />
-        ) : (
-          <RecentProjects
-            items={projectsQuery.data?.items ?? []}
-            loading={projectsQuery.isPending}
-            serverControls={{
-              limit: projectParams.limit,
-              offset: projectParams.offset,
-              onPageChange: setProjectOffset,
-              onSearchChange: (search) => {
-                setProjectOffset(0);
-                setProjectSearch(search);
-              },
-              onSortChange: (sort) => {
-                setProjectOffset(0);
-                setProjectSort(sort);
-              },
-              search: projectSearch,
-              sort: projectSort,
-              total: projectsQuery.data?.total ?? 0,
-            }}
-          />
-        )}
-      </section>
-
-      <RecentTasks
-        description={`Tâches créées sur la période sélectionnée (${periodLabels[scopedFilters.period]}).`}
-        emptyDescription="Créez une tâche depuis un projet pour la retrouver ici."
-        emptyTitle="Aucune tâche récente"
-        items={dashboard.recent_tasks}
-        title="Tâches récentes"
-      />
-
-      {currentUser ? (
-        <RecentTasks
-          description="Vos tâches actives assignées, triées par urgence puis par échéance."
-          emptyDescription="Aucune tâche active ne vous est assignée."
-          emptyTitle="Vous êtes à jour"
-          items={dashboard.my_tasks}
-          title="Mes tâches"
-        />
+      <DraftReminder />
+      {composer ? (
+        <section aria-labelledby="home-new-project">
+          <h2 className="sr-only" id="home-new-project">
+            Décrire un nouveau projet
+          </h2>
+          {composer}
+        </section>
       ) : null}
+
+      <div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
+          {nothingUrgent ? (
+            <p className="bg-card rounded-card flex items-center gap-3 border p-4 text-sm shadow-xs">
+              <Check aria-hidden="true" className="text-success size-5" />
+              Rien d’urgent aujourd’hui.
+              {data.upcoming.total > 0
+                ? " Voici la suite."
+                : " Aucune échéance dans les 7 prochains jours."}
+            </p>
+          ) : null}
+          <TaskGroup
+            group={data.overdue}
+            tone="danger"
+            title="En retard"
+            to="/app/tasks?due=overdue"
+          />
+          <TaskGroup
+            group={data.today}
+            title="Aujourd’hui"
+            to="/app/tasks?due=today"
+          />
+          <TaskGroup
+            group={data.upcoming}
+            title="7 prochains jours"
+            to="/app/tasks?due=upcoming"
+          />
+        </div>
+
+        <section aria-labelledby="home-projects" className="min-w-0">
+          <SectionHeader
+            id="home-projects"
+            title="Projets récents"
+            to="/app/projects"
+            total={data.project_total}
+          />
+          <ul className="bg-card rounded-card divide-y border shadow-xs">
+            {data.projects.map((project) => (
+              <li key={project.id}>
+                <Link
+                  className="hover:bg-accent/50 block space-y-2.5 px-4 py-3.5 transition-colors duration-150"
+                  to={`/app/projects/${project.id}`}
+                >
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="truncate font-medium">{project.name}</span>
+                    {project.due_date ? (
+                      <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                        {formatCalendarDay(project.due_date, "short")}
+                      </span>
+                    ) : null}
+                  </span>
+                  <ProjectProgress project={project} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function SectionHeader({
+  id,
+  title,
+  to,
+  total,
+}: {
+  id: string;
+  title: string;
+  to: string;
+  total: number;
+}) {
+  return (
+    <div className="mb-2 flex items-baseline justify-between gap-3">
+      <h2 className="font-semibold" id={id}>
+        {title}{" "}
+        <span className="text-muted-foreground font-normal tabular-nums">
+          {total}
+        </span>
+      </h2>
+      <Link
+        className="text-muted-foreground hover:text-foreground text-sm underline-offset-4 hover:underline"
+        to={to}
+      >
+        Tout voir<span className="sr-only"> : {title}</span>
+      </Link>
+    </div>
+  );
+}
+
+function TaskGroup({
+  group,
+  title,
+  to,
+  tone,
+}: {
+  group: HomeTaskGroup;
+  title: string;
+  to: string;
+  tone?: "danger";
+}) {
+  if (group.total === 0) return null;
+  const id = `home-tasks-${to.split("=")[1] ?? ""}`;
+  return (
+    <section aria-labelledby={id} className="min-w-0">
+      <SectionHeader id={id} title={title} to={to} total={group.total} />
+      <ul
+        className={
+          tone === "danger"
+            ? "bg-card border-destructive-border rounded-card divide-y border shadow-xs"
+            : "bg-card rounded-card divide-y border shadow-xs"
+        }
+      >
+        {group.items.map((task) => (
+          <TaskSummaryRow key={task.id} task={task} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function HomeSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Chargement de l’accueil"
+      className="space-y-8"
+      role="status"
+    >
+      <Skeleton className="h-10 w-64" />
+      <div className="grid gap-8 lg:grid-cols-[1.6fr_1fr]">
+        <Skeleton className="h-64" />
+        <Skeleton className="h-64" />
+      </div>
     </div>
   );
 }

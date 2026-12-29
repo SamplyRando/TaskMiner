@@ -6,56 +6,10 @@ import { ApiError } from "@/api/client";
 import {
   InlineTaskPriority,
   InlineTaskStatus,
-  InlineTaskTitle,
 } from "@/features/tasks/task-inline-fields";
 import { taskFixture } from "@/test/resource-fixtures";
 
 describe("task inline fields", () => {
-  it("saves a trimmed title with Enter", async () => {
-    const user = userEvent.setup();
-    const onUpdate = vi.fn().mockResolvedValue(undefined);
-    render(
-      <InlineTaskTitle canManage onUpdate={onUpdate} task={taskFixture} />,
-    );
-
-    await user.click(screen.getByTitle("Modifier le titre"));
-    const input = screen.getByLabelText("Titre de la tâche");
-    await user.clear(input);
-    await user.type(input, "  Nouveau titre{Enter}");
-
-    expect(onUpdate).toHaveBeenCalledWith(taskFixture, {
-      title: "Nouveau titre",
-    });
-  });
-
-  it("cancels title editing with Escape without saving", async () => {
-    const user = userEvent.setup();
-    const onUpdate = vi.fn().mockResolvedValue(undefined);
-    render(
-      <InlineTaskTitle canManage onUpdate={onUpdate} task={taskFixture} />,
-    );
-
-    await user.click(screen.getByTitle("Modifier le titre"));
-    await user.type(screen.getByLabelText("Titre de la tâche"), " changé");
-    await user.keyboard("{Escape}");
-
-    expect(onUpdate).not.toHaveBeenCalled();
-    expect(screen.getByText(taskFixture.title)).toBeInTheDocument();
-  });
-
-  it("does not save an unchanged title", async () => {
-    const user = userEvent.setup();
-    const onUpdate = vi.fn().mockResolvedValue(undefined);
-    render(
-      <InlineTaskTitle canManage onUpdate={onUpdate} task={taskFixture} />,
-    );
-
-    await user.click(screen.getByTitle("Modifier le titre"));
-    await user.keyboard("{Enter}");
-
-    expect(onUpdate).not.toHaveBeenCalled();
-  });
-
   it("updates status and priority with the fixed backend values", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn().mockResolvedValue(undefined);
@@ -105,11 +59,6 @@ describe("task inline fields", () => {
     const onUpdate = vi.fn();
     render(
       <>
-        <InlineTaskTitle
-          canManage={false}
-          onUpdate={onUpdate}
-          task={taskFixture}
-        />
         <InlineTaskStatus
           canManage={false}
           onUpdate={onUpdate}
@@ -123,7 +72,6 @@ describe("task inline fields", () => {
       </>,
     );
 
-    expect(screen.queryByTitle("Modifier le titre")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByText("À faire")).toBeInTheDocument();
     expect(screen.getByText("Moyenne")).toBeInTheDocument();

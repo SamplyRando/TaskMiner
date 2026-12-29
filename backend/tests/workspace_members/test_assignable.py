@@ -1,4 +1,6 @@
 from fastapi.testclient import TestClient
+from uuid import UUID
+
 import pytest
 
 from app.models.workspace_member import WorkspaceMemberRole
@@ -38,6 +40,7 @@ def test_assignable_members_only_contains_active_workspace_members(
     listed_member = next(
         item for item in items if item["user_id"] == str(other_user.id)
     )
+    assert UUID(listed_member.pop("member_id"))
     assert listed_member == {
         "email": other_user.email,
         "full_name": other_user.full_name,

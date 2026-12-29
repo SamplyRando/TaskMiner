@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 type EntityPageHeaderProps = {
-  actions: ReactNode;
+  actions?: ReactNode;
   description: string;
   title: string;
 };

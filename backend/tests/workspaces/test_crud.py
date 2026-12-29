@@ -282,7 +282,7 @@ def test_existing_project_endpoint_reuses_one_default_workspace(
     assert first_model is not None
     assert second_model is not None
     assert first_model.workspace_id == second_model.workspace_id
-    assert first_model.workspace.name == "My Workspace"
+    assert first_model.workspace.name == "Mon espace de travail"
 
     response = client.get(
         f"/api/v1/projects/{first_project.id}",

@@ -7,6 +7,7 @@ from uuid import UUID
 
 import stripe
 
+from app.billing.legal import format_price
 from app.billing.provider import (
     BillingCheckoutSession,
     BillingEvent,
@@ -16,6 +17,14 @@ from app.billing.provider import (
     BillingSignatureError,
     BillingSubscriptionState,
     CheckoutSessionRequest,
+)
+from app.subscriptions.plans import PRO_MONTHLY_PRICE_CENTS
+
+
+CHECKOUT_ORDER_NOTICE = (
+    f"Commande avec obligation de paiement : {format_price(PRO_MONTHLY_PRICE_CENTS)} "
+    "aujourd’hui, puis chaque mois jusqu’à résiliation. TVA non applicable, "
+    "art. 293 B du CGI."
 )
 
 
@@ -48,6 +57,9 @@ class StripeBillingProvider:
             "success_url": request.success_url,
             "subscription_data": {"metadata": metadata},
             "expires_at": ceil(request.expires_at.timestamp()),
+            "locale": "fr",
+            # Shown by Stripe right next to the button that concludes the contract.
+            "custom_text": {"submit": {"message": CHECKOUT_ORDER_NOTICE}},
         }
         if request.customer_id is not None:
             params["customer"] = request.customer_id
@@ -110,6 +122,34 @@ class StripeBillingProvider:
 
         raw = cast(Mapping[str, object], event.to_dict())
         return _normalize_event(raw)
+
+    def end_subscription(
+        self,
+        subscription_id: str,
+        *,
+        immediately: bool,
+    ) -> BillingSubscriptionState | None:
+        try:
+            # Stripe refuses to change a canceled subscription: read it first.
+            subscription = self._client.v1.subscriptions.retrieve(subscription_id)
+            if subscription.status in {"canceled", "incomplete_expired"}:
+                return None
+            if immediately:
+                subscription = self._client.v1.subscriptions.cancel(
+                    subscription_id,
+                    {"invoice_now": False, "prorate": False},
+                )
+            else:
+                subscription = self._client.v1.subscriptions.update(
+                    subscription_id,
+                    {"cancel_at_period_end": True},
+                )
+        except stripe.StripeError as exc:
+            raise BillingProviderError(
+                "The billing provider is temporarily unavailable."
+            ) from exc
+        raw = cast(Mapping[str, object], subscription.to_dict())
+        return _normalize_subscription_state(raw)
 
     def retrieve_subscription(
         self,

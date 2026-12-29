@@ -64,7 +64,7 @@ export function PreferencesPanel({
         <label className="space-y-2 text-sm font-medium">
           <span className="flex items-center gap-2">
             <Gauge aria-hidden="true" className="text-primary size-4" />
-            Période du dashboard
+            Période des statistiques
           </span>
           <Select
             disabled={update.isPending}
@@ -82,7 +82,7 @@ export function PreferencesPanel({
             ))}
           </Select>
           <span className="text-muted-foreground block text-xs">
-            Le prochain chargement du dashboard utilisera cette période.
+            La page Statistiques s’ouvrira sur cette période.
           </span>
         </label>
       </div>

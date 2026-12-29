@@ -107,7 +107,7 @@ def test_template_export_is_versioned_and_excludes_identifiers(
     assert response.status_code == 200
     template = response.json()
     assert template["format"] == "taskminer-project-template"
-    assert template["version"] == 1
+    assert template["version"] == 2
     serialized = json.dumps(template)
     for forbidden in (
         "workspace_id",

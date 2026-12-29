@@ -21,6 +21,7 @@ from app.billing.provider import (
     BillingConfigurationError,
     BillingProvider,
 )
+from app.billing.contracts import ContractService
 from app.billing.service import BillingService
 from app.core.config import settings
 from app.core.security import decode_access_token
@@ -59,6 +60,7 @@ from app.services.audit import AuditService
 from app.services.comment import CommentService
 from app.services.external_auth import GoogleAuthService
 from app.services.dashboard import DashboardService
+from app.services.home import HomeService
 from app.services.notification import NotificationService
 from app.services.permission import PermissionService
 from app.services.project import ProjectService
@@ -300,6 +302,16 @@ def get_task_service(session: SessionDep) -> TaskService:
 TaskServiceDep = Annotated[TaskService, Depends(get_task_service)]
 
 
+def get_home_service(
+    project_service: ProjectServiceDep,
+    task_service: TaskServiceDep,
+) -> HomeService:
+    return HomeService(project_service, task_service)
+
+
+HomeServiceDep = Annotated[HomeService, Depends(get_home_service)]
+
+
 def get_attachment_service(
     session: SessionDep,
     rate_limiter: RequestRateLimitServiceDep,
@@ -361,7 +373,11 @@ def get_workspace_service(
     session: SessionDep,
     subscription_service: SubscriptionServiceDep,
 ) -> WorkspaceService:
-    return WorkspaceService(WorkspaceRepository(session), subscription_service)
+    return WorkspaceService(
+        WorkspaceRepository(session),
+        subscription_service,
+        WorkspaceInvitationRepository(session),
+    )
 
 
 WorkspaceServiceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]
@@ -405,6 +421,33 @@ def get_email_service(provider: EmailProviderDep) -> EmailService:
 
 
 EmailServiceDep = Annotated[EmailService, Depends(get_email_service)]
+
+
+def build_contract_service(
+    session: Session,
+    email_service: EmailService | None = None,
+) -> ContractService:
+    try:
+        provider: BillingProvider | None = get_billing_provider()
+    except BillingConfigurationError:
+        # A consumer can always withdraw, even while billing is down.
+        provider = None
+    return ContractService(
+        session,
+        email_service or get_email_service(get_email_provider()),
+        provider,
+        operator_email=settings.billing_contact_email,
+    )
+
+
+def get_contract_service(
+    session: SessionDep,
+    email_service: EmailServiceDep,
+) -> ContractService:
+    return build_contract_service(session, email_service)
+
+
+ContractServiceDep = Annotated[ContractService, Depends(get_contract_service)]
 
 
 def get_account_lifecycle_service(

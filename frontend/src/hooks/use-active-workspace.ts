@@ -42,7 +42,8 @@ export function useActiveWorkspace() {
     activeWorkspace,
     activeWorkspaceId: activeWorkspace?.id ?? null,
     error: workspacesQuery.error,
-    isError: workspacesQuery.isError,
+    // A failed background refresh must not hide the data already loaded.
+    isError: workspacesQuery.isError && workspacesQuery.data === undefined,
     isPending: workspacesQuery.isPending,
     refetch: workspacesQuery.refetch,
     selectWorkspace: setActiveWorkspaceId,

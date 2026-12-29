@@ -5,6 +5,21 @@ import { taskAssignmentSchema, taskFormSchema } from "@/features/tasks/schemas";
 import { workspaceFormSchema } from "@/features/workspaces/schemas";
 import { projectId, userId } from "@/test/resource-fixtures";
 
+const taskValues = {
+  assignedUserId: "",
+  dependencyIds: [],
+  description: "",
+  dueDate: "",
+  estimatedHours: "",
+  milestoneId: "",
+  priority: "urgent",
+  projectId,
+  startDate: "",
+  status: "in_progress",
+  subtasks: [],
+  title: "Publier la version",
+};
+
 describe("resource form schemas", () => {
   it("validates workspace and project names", () => {
     expect(
@@ -15,25 +30,43 @@ describe("resource form schemas", () => {
         description: "",
         due_date: "",
         name: "Projet",
+        objectives: "",
+        start_date: "",
       }).success,
     ).toBe(true);
+    expect(
+      projectFormSchema.safeParse({
+        description: "",
+        due_date: "2026-01-01",
+        name: "Projet",
+        objectives: "",
+        start_date: "2026-01-02",
+      }).success,
+    ).toBe(false);
   });
 
   it("validates task values and project identifiers", () => {
     expect(
       taskFormSchema.safeParse({
-        description: "",
-        dueDate: "",
-        priority: "urgent",
-        projectId,
-        status: "in_progress",
-        title: "Publier la version",
+        ...taskValues,
+        dueDate: "2026-01-02",
+        estimatedHours: "7",
+        startDate: "2026-01-01",
       }).success,
     ).toBe(true);
+    for (const invalid of [
+      { dueDate: "2026-01-01", startDate: "2026-01-02" },
+      { estimatedHours: "0" },
+      { estimatedHours: "une journée" },
+      { title: " " },
+    ]) {
+      expect(
+        taskFormSchema.safeParse({ ...taskValues, ...invalid }).success,
+      ).toBe(false);
+    }
     expect(
       taskFormSchema.safeParse({
-        description: "",
-        dueDate: "",
+        ...taskValues,
         priority: "unknown",
         projectId: "invalid",
         status: "todo",

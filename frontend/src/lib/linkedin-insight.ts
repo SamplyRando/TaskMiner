@@ -21,6 +21,8 @@ const SENSITIVE_PATH_PREFIXES = [
   "/login",
   "/register",
   "/reset-password",
+  "/resiliation",
+  "/retractation",
   "/verify-email",
 ];
 const SENSITIVE_QUERY_PARAMETERS = new Set([

@@ -62,6 +62,8 @@ class StubBillingProvider:
         self.current_subscription: BillingSubscriptionState | None = None
         self.retrieve_requests: list[str] = []
         self.checkout_failures_remaining = 0
+        self.end_requests: list[tuple[str, bool]] = []
+        self.end_failures_remaining = 0
         self.checkout_barrier: Barrier | None = None
 
     def create_checkout_session(
@@ -93,6 +95,18 @@ class StubBillingProvider:
         if self.event is None:
             raise BillingSignatureError("Invalid signature")
         return self.event
+
+    def end_subscription(
+        self,
+        subscription_id: str,
+        *,
+        immediately: bool,
+    ) -> BillingSubscriptionState | None:
+        if self.end_failures_remaining:
+            self.end_failures_remaining -= 1
+            raise BillingProviderError("private provider failure")
+        self.end_requests.append((subscription_id, immediately))
+        return self.current_subscription
 
     def retrieve_subscription(
         self,

@@ -1,546 +1,574 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ChevronsDownUp, ChevronsUpDown, ListChecks } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  Flag,
+  MessageCircleQuestion,
+  RefreshCw,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { FormError } from "@/components/form-error";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { AIMilestoneTimeline } from "@/features/ai/ai-milestone-timeline";
-import { buildAIPlanWarnings } from "@/features/ai/ai-plan-warning-utils";
-import { AIPlanWarnings } from "@/features/ai/ai-plan-warnings";
-import { AITaskReviewCard } from "@/features/ai/ai-task-review-card";
 import {
-  type AIPlanReviewValues,
+  applySchedule,
+  buildApplyRequest,
+  buildReviewValues,
+  buildScheduleRequest,
+  findChronologyIssues,
+  getReviewGraph,
+} from "@/features/ai/ai-review-values";
+import { AITaskReviewCard } from "@/features/ai/ai-task-review-card";
+import { getAIApplyErrorMessage } from "@/features/ai/error-message";
+import { useScheduleProjectPlan } from "@/features/ai/hooks";
+import {
   aiPlanReviewDraftSchema,
   aiPlanReviewSchema,
+  type AIPlanReviewValues,
 } from "@/features/ai/schemas";
-import { getAIApplyErrorMessage } from "@/features/ai/error-message";
-import type {
-  AIApplyProjectPlanRequest,
-  AIProjectPlanResponse,
-} from "@/types/ai";
+import { resolveDependencies, withoutLoops } from "@/lib/dependencies";
+import { formatCalendarDay } from "@/lib/format";
+import { firstFilled } from "@/lib/utils";
+import { useAIDraftStore, type AIDraft } from "@/store/ai-draft-store";
+import type { AIApplyProjectPlanRequest } from "@/types/ai";
 import type { AssignableWorkspaceMember } from "@/types/workspace";
 
 type AIProjectPlanProps = {
+  draft: AIDraft;
   error: unknown;
-  existingProjectId: string | null;
-  existingProjectName: string | null;
-  idempotencyKey: string;
-  initialReviewValues: AIPlanReviewValues | null;
-  currentUserId?: string;
   isPending: boolean;
-  isMembersLoading?: boolean;
   members?: AssignableWorkspaceMember[];
-  membersError?: unknown;
   onApply: (request: AIApplyProjectPlanRequest) => Promise<void>;
-  onCancel: () => void;
-  onRetryMembers?: () => void;
-  onReviewChange: (values: AIPlanReviewValues) => void;
-  plan: AIProjectPlanResponse;
-  suggestedProjectName: string;
-  workspaceId: string;
+  onDiscard: () => void;
+  onEditBrief: () => void;
 };
 
-const toApplyDueDate = (value: string): string | null =>
-  value ? new Date(`${value}T12:00:00Z`).toISOString() : null;
+const plural = (count: number, word: string): string =>
+  `${String(count)} ${word}${count > 1 ? "s" : ""}`;
 
+/** Editable proposal: nothing exists in TaskMiner until it is submitted. */
 export function AIProjectPlan({
+  draft,
   error,
-  existingProjectId,
-  existingProjectName,
-  idempotencyKey,
-  initialReviewValues,
-  currentUserId = "",
   isPending,
-  isMembersLoading = false,
   members = [],
-  membersError = null,
   onApply,
-  onCancel,
-  onRetryMembers = () => undefined,
-  onReviewChange,
-  plan,
-  suggestedProjectName,
-  workspaceId,
+  onDiscard,
+  onEditBrief,
 }: AIProjectPlanProps) {
+  const { plan } = draft;
+  const saveReview = useAIDraftStore((state) => state.saveReview);
+  const saveSchedule = useAIDraftStore((state) => state.saveSchedule);
   const submissionLock = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [confirmationValues, setConfirmationValues] =
-    useState<AIPlanReviewValues | null>(null);
-  const defaultReviewValues: AIPlanReviewValues = initialReviewValues
-    ? {
-        ...initialReviewValues,
-        tasks: initialReviewValues.tasks.map((task) => ({
-          ...task,
-          assignedUserId:
-            task.assignedUserId ??
-            plan.tasks.find((candidate) => candidate.order === task.sourceOrder)
-              ?.suggested_assignee_id ??
-            null,
-        })),
-      }
-    : {
-        createProject: existingProjectId === null,
-        projectDescription: plan.summary,
-        projectName: suggestedProjectName,
-        tasks: plan.tasks.map((task) => ({
-          assignedUserId: task.suggested_assignee_id ?? null,
-          dependsOn: task.depends_on,
-          description: task.description ?? "",
-          dueDate: task.suggested_due_date ?? "",
-          milestone: task.milestone ?? "",
-          priority: task.priority,
-          selected: true,
-          sourceOrder: task.order,
-          status: task.status,
-          title: task.title,
-        })),
-      };
+  const [keepsDeadline, setKeepsDeadline] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+  const schedulePlan = useScheduleProjectPlan();
   const form = useForm<AIPlanReviewValues>({
-    defaultValues: defaultReviewValues,
+    defaultValues: draft.reviewValues ?? buildReviewValues(draft),
     mode: "onChange",
     resolver: zodResolver(aiPlanReviewSchema),
   });
-  const reviewedTasks = useWatch({ control: form.control, name: "tasks" });
-  const reviewValues = useWatch({ control: form.control });
-  const reviewedProjectName = useWatch({
-    control: form.control,
-    name: "projectName",
-  });
-  const selectedTaskCount = useMemo(
-    () => reviewedTasks.filter((task) => task.selected).length,
-    [reviewedTasks],
-  );
-  const selectedAssignmentCount = useMemo(
-    () =>
-      reviewedTasks.filter(
-        (task) => task.selected && task.assignedUserId !== null,
-      ).length,
-    [reviewedTasks],
-  );
-  const reviewWarnings = useMemo(
-    () => buildAIPlanWarnings(plan.warnings, reviewedTasks),
-    [plan.warnings, reviewedTasks],
-  );
-  const hasBlockingWarning = reviewWarnings.some(
-    (warning) => warning.level === "blocking",
-  );
-  const [expandedTaskOrders, setExpandedTaskOrders] = useState<Set<number>>(
-    () => new Set(),
-  );
-  const selectedTaskCountLabel = String(selectedTaskCount);
-  const lastPersistedReview = useRef<string | null>(null);
+  const { errors } = form.formState;
+  const values = useWatch({ control: form.control });
+  const tasks = useWatch({ control: form.control, name: "tasks" });
+  const milestones = useWatch({ control: form.control, name: "milestones" });
+  const targetDate = useWatch({ control: form.control, name: "targetDate" });
+  const lastSaved = useRef<string | null>(null);
 
   useEffect(() => {
-    const parsedValues = aiPlanReviewDraftSchema.safeParse(reviewValues);
-    if (!parsedValues.success) return;
-    const serializedValues = JSON.stringify(parsedValues.data);
-    if (serializedValues === lastPersistedReview.current) return;
-    lastPersistedReview.current = serializedValues;
-    onReviewChange(parsedValues.data);
-  }, [onReviewChange, reviewValues]);
+    const parsed = aiPlanReviewDraftSchema.safeParse(values);
+    if (!parsed.success) return;
+    const serialized = JSON.stringify(parsed.data);
+    if (serialized === lastSaved.current) return;
+    lastSaved.current = serialized;
+    saveReview(parsed.data);
+  }, [saveReview, values]);
 
-  const targetProjectName =
-    existingProjectName ?? (reviewedProjectName.trim() || suggestedProjectName);
-  const selectedTaskLabel = `${selectedTaskCountLabel} tâche${selectedTaskCount > 1 ? "s" : ""}`;
-  const assignmentLabel = `${String(selectedAssignmentCount)} assignation${selectedAssignmentCount > 1 ? "s" : ""}`;
-  const creationSummary = existingProjectId
-    ? `${selectedTaskLabel} ${selectedTaskCount > 1 ? "seront créées" : "sera créée"} dans « ${targetProjectName} » · ${assignmentLabel}.`
-    : `Le projet « ${targetProjectName || suggestedProjectName} » et ${selectedTaskLabel} seront créés · ${assignmentLabel}.`;
+  const graph = useMemo(() => getReviewGraph(tasks), [tasks]);
+  const selected = tasks.filter((task) => task.selected);
+  const selectedOrders = new Set(selected.map((task) => task.sourceOrder));
+  const titles = new Map(
+    tasks.map((task) => [task.sourceOrder, task.title.trim() || "Sans titre"]),
+  );
+  const issues = findChronologyIssues(tasks);
+  const totalHours = selected.reduce(
+    (total, task) => total + (Number.parseInt(task.estimatedHours, 10) || 0),
+    0,
+  );
+  const lastDay = selected.reduce(
+    (latest, { dueDate }) => (dueDate > latest ? dueDate : latest),
+    "",
+  );
+  const { schedule } = plan;
+  const skippedHolidays = schedule?.holidays ?? [];
+  const alternative = schedule?.suggested_target_date ?? null;
+  const isTooTight =
+    schedule !== null &&
+    schedule !== undefined &&
+    !schedule.feasible &&
+    targetDate === (schedule.requested_target_date ?? "");
+  const isApplying = isPending || isSubmitting;
+  const milestoneNames = milestones.map(({ name }) => name);
+  const sections = [
+    ...milestones.map((milestone) => ({
+      key: milestone.name,
+      milestone,
+      rows: tasks
+        .map((task, index) => ({ index, task }))
+        .filter(({ task }) => task.milestone === milestone.name),
+    })),
+    {
+      key: "none",
+      milestone: null,
+      rows: tasks
+        .map((task, index) => ({ index, task }))
+        .filter(({ task }) => !milestoneNames.includes(task.milestone)),
+    },
+  ].filter(({ rows }) => rows.length > 0);
 
-  const openTask = (sourceOrder: number) => {
-    setExpandedTaskOrders((current) => new Set(current).add(sourceOrder));
-    window.requestAnimationFrame(() => {
-      const taskElement = document.getElementById(
-        `ai-review-task-${String(sourceOrder)}`,
+  const reschedule = async (nextTarget: string) => {
+    const current = form.getValues();
+    try {
+      const response = await schedulePlan.mutateAsync(
+        buildScheduleRequest(current, draft, nextTarget),
       );
-      if (taskElement) {
-        taskElement.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
+      form.reset(applySchedule(current, response), { keepDefaultValues: true });
+      saveSchedule(response.schedule);
+      setKeepsDeadline(false);
+    } catch {
+      // The mutation keeps the error, shown next to the dates.
+    }
+  };
+
+  const openTask = (order: number) => {
+    setExpanded((current) => new Set(current).add(order));
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById(`ai-review-task-${String(order)}`)
+        ?.scrollIntoView({ block: "center" });
     });
   };
 
-  const prepareApplication = form.handleSubmit((values) => {
-    setConfirmationValues(values);
-  });
-
-  const confirmApplication = async () => {
-    if (!confirmationValues || submissionLock.current) return;
-    submissionLock.current = true;
-    setIsSubmitting(true);
-    try {
-      await onApply({
-        idempotency_key: idempotencyKey,
-        project:
-          existingProjectId === null
-            ? {
-                description:
-                  confirmationValues.projectDescription.trim() || null,
-                name: confirmationValues.projectName.trim(),
-              }
-            : null,
-        project_id: existingProjectId,
-        source_task_count: confirmationValues.tasks.length,
-        tasks: confirmationValues.tasks
-          .filter((task) => task.selected)
-          .map((task) => ({
-            assigned_user_id: task.assignedUserId,
-            depends_on: task.dependsOn.filter((dependency) =>
-              confirmationValues.tasks.some(
-                (candidate) =>
-                  candidate.selected && candidate.sourceOrder === dependency,
-              ),
-            ),
-            description: task.description.trim() || null,
-            due_date: toApplyDueDate(task.dueDate),
-            milestone: task.milestone.trim() || null,
-            priority: task.priority,
-            source_order: task.sourceOrder,
-            status: task.status,
-            title: task.title.trim(),
-          })),
-        workspace_id: workspaceId,
-      });
-      setConfirmationValues(null);
-    } catch {
-      submissionLock.current = false;
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-  const isApplying = isPending || isSubmitting;
+  const submit = form.handleSubmit(
+    async (reviewed) => {
+      setIsSubmitting(true);
+      try {
+        await onApply(buildApplyRequest(reviewed, draft));
+      } catch {
+        // The mutation keeps the error, shown above the action.
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    (invalid) => {
+      const index = invalid.tasks?.findIndex?.(Boolean) ?? -1;
+      const task = index >= 0 ? form.getValues("tasks")[index] : undefined;
+      if (task) openTask(task.sourceOrder);
+    },
+  );
 
   return (
-    <section aria-labelledby="ai-plan-title" className="space-y-6">
-      <Card className="border-primary/20 bg-primary/5">
-        <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge>Brouillon non enregistré</Badge>
+    <form
+      aria-labelledby="ai-plan-title"
+      className="brand-scope space-y-6"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        // Validation is asynchronous: a double click must not send twice.
+        if (submissionLock.current) return;
+        submissionLock.current = true;
+        void submit().finally(() => {
+          submissionLock.current = false;
+        });
+      }}
+    >
+      <header>
+        <p className="text-label text-brand">
+          Proposition à relire. Rien n’est encore créé.
+        </p>
+        <h1 className="text-page-title mt-1" id="ai-plan-title">
+          {draft.projectName
+            ? `Nouvelles tâches pour « ${draft.projectName} »`
+            : "Relisez votre plan de travail"}
+        </h1>
+      </header>
+
+      {draft.projectId === null ? (
+        <section
+          aria-label="Présentation du projet"
+          className="bg-card rounded-card grid gap-4 border p-4 shadow-xs sm:p-5 lg:grid-cols-2"
+        >
+          <div className="space-y-1.5 lg:col-span-2">
+            <label className="text-label" htmlFor="ai-project-name">
+              Nom du projet
+            </label>
+            <Input
+              aria-invalid={Boolean(errors.projectName)}
+              className="h-11 text-base font-semibold"
+              id="ai-project-name"
+              {...form.register("projectName")}
+            />
+            {errors.projectName ? (
+              <p className="text-destructive text-sm" role="alert">
+                {errors.projectName.message}
+              </p>
+            ) : null}
           </div>
-          <CardTitle id="ai-plan-title">Plan suggéré</CardTitle>
-          <CardDescription className="max-w-3xl text-sm leading-6">
-            {plan.summary}
-          </CardDescription>
-          <p className="text-foreground/80 max-w-3xl text-sm leading-6">
-            Les modifications ci-dessous concernent uniquement le brouillon IA.
-            Rien ne sera enregistré avant l’application du plan.
-          </p>
-        </CardHeader>
-      </Card>
+          <div className="space-y-1.5">
+            <label className="text-label" htmlFor="ai-project-description">
+              Description
+            </label>
+            <Textarea
+              id="ai-project-description"
+              rows={4}
+              {...form.register("projectDescription")}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-label" htmlFor="ai-project-objectives">
+              Objectifs (un par ligne)
+            </label>
+            <Textarea
+              aria-invalid={Boolean(errors.objectives)}
+              id="ai-project-objectives"
+              rows={4}
+              {...form.register("objectives")}
+            />
+            {errors.objectives ? (
+              <p className="text-destructive text-sm" role="alert">
+                {errors.objectives.message}
+              </p>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
-      <form className="space-y-6" onSubmit={prepareApplication}>
-        <Card>
-          <CardHeader>
-            <CardTitle>Projet cible</CardTitle>
-            <CardDescription>
-              {existingProjectId
-                ? "Les tâches seront ajoutées au projet existant, sans le recréer."
-                : "Confirmez les informations du nouveau projet avant application."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {existingProjectId ? (
-              <div className="space-y-2">
-                <label
-                  className="text-sm font-medium"
-                  htmlFor="ai-existing-project"
-                >
-                  Projet existant
-                </label>
-                <Input
-                  disabled
-                  id="ai-existing-project"
-                  value={existingProjectName ?? "Projet sélectionné"}
-                />
+      {isTooTight && !keepsDeadline ? (
+        <section
+          aria-label="Délai à vérifier"
+          className="border-warning-border bg-warning-subtle rounded-card border p-4"
+          role="status"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle
+              aria-hidden="true"
+              className="text-warning mt-0.5 size-5 shrink-0"
+            />
+            <div className="min-w-0 space-y-3">
+              <div>
+                <h2 className="font-semibold">
+                  Le délai demandé paraît trop court
+                </h2>
+                <p className="mt-1 text-sm leading-6">
+                  Ce plan représente environ{" "}
+                  {plural(schedule.total_estimated_hours, "heure")} de travail,
+                  soit {plural(schedule.working_days_needed, "jour")} ouvré
+                  {schedule.working_days_needed > 1 ? "s" : ""}
+                  {schedule.team_size > 1
+                    ? ` pour ${String(schedule.team_size)} personnes`
+                    : " pour une personne"}
+                  .{" "}
+                  {schedule.working_days_available !== null
+                    ? `Il en reste ${String(schedule.working_days_available)} avant le ${formatCalendarDay(targetDate, "long")}.`
+                    : ""}
+                </p>
               </div>
-            ) : (
-              <>
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="ai-project-name"
+              <div className="flex flex-col gap-2 sm:flex-row">
+                {alternative ? (
+                  <Button
+                    isLoading={schedulePlan.isPending}
+                    onClick={() => void reschedule(alternative)}
+                    size="sm"
+                    type="button"
                   >
-                    Nom du projet
-                  </label>
-                  <Input
-                    aria-invalid={Boolean(form.formState.errors.projectName)}
-                    id="ai-project-name"
-                    {...form.register("projectName")}
-                  />
-                  {form.formState.errors.projectName ? (
-                    <p className="text-destructive text-sm">
-                      {form.formState.errors.projectName.message}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="ai-project-description"
-                  >
-                    Description
-                  </label>
-                  <Textarea
-                    id="ai-project-description"
-                    rows={3}
-                    {...form.register("projectDescription")}
-                  />
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.7fr)]">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <ListChecks
-                    aria-hidden="true"
-                    className="text-primary size-5"
-                  />
-                  <CardTitle>Tâches à appliquer</CardTitle>
-                </div>
-                <Badge variant="outline">
-                  {selectedTaskCount} sur {reviewedTasks.length} sélectionnées
-                </Badge>
-              </div>
-              <CardDescription>
-                Les suggestions désélectionnées restent visibles mais ne seront
-                pas créées.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="mb-4 flex flex-wrap justify-end gap-2">
+                    Livrer le {formatCalendarDay(alternative, "long")}
+                  </Button>
+                ) : null}
                 <Button
                   onClick={() => {
-                    setExpandedTaskOrders(
-                      new Set(reviewedTasks.map((task) => task.sourceOrder)),
-                    );
+                    setKeepsDeadline(true);
                   }}
                   size="sm"
                   type="button"
                   variant="outline"
                 >
-                  <ChevronsUpDown aria-hidden="true" className="size-4" />
-                  Tout développer
-                </Button>
-                <Button
-                  onClick={() => {
-                    setExpandedTaskOrders(new Set());
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <ChevronsDownUp aria-hidden="true" className="size-4" />
-                  Tout réduire
+                  Garder ma date
                 </Button>
               </div>
-              <ol className="space-y-4">
-                {reviewedTasks.map((task, index) => (
-                  <AITaskReviewCard
-                    assignedUserId={task.assignedUserId}
-                    currentUserId={currentUserId}
-                    dependencies={task.dependsOn.map((dependencyOrder) => {
-                      const dependency = reviewedTasks.find(
-                        (candidate) =>
-                          candidate.sourceOrder === dependencyOrder,
-                      );
-                      return {
-                        order: dependencyOrder,
-                        selected: dependency?.selected ?? false,
-                        title: dependency?.title.trim()
-                          ? dependency.title
-                          : `Tâche ${String(dependencyOrder).padStart(2, "0")}`,
-                      };
-                    })}
-                    dueDate={task.dueDate}
-                    expanded={expandedTaskOrders.has(task.sourceOrder)}
-                    index={index}
-                    isMembersLoading={isMembersLoading}
-                    key={task.sourceOrder}
-                    members={members}
-                    membersError={membersError}
-                    milestone={task.milestone}
-                    onAssigneeChange={(userId) => {
-                      form.setValue(
-                        `tasks.${String(index)}.assignedUserId` as `tasks.${number}.assignedUserId`,
-                        userId,
-                        {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        },
-                      );
-                    }}
-                    onRetryMembers={onRetryMembers}
-                    onToggle={() => {
-                      setExpandedTaskOrders((current) => {
-                        const next = new Set(current);
-                        if (next.has(task.sourceOrder)) {
-                          next.delete(task.sourceOrder);
-                        } else {
-                          next.add(task.sourceOrder);
-                        }
-                        return next;
-                      });
-                    }}
-                    priority={task.priority}
-                    register={form.register}
-                    selected={task.selected}
-                    sourceOrder={task.sourceOrder}
-                    status={task.status}
-                    title={task.title}
-                    titleError={form.formState.errors.tasks?.[index]?.title}
-                  />
+              <p className="text-muted-foreground text-xs">
+                Vous pouvez aussi décocher des tâches, puis recalculer les
+                dates.
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {(plan.questions?.length ?? 0) > 0 ? (
+        <section
+          aria-labelledby="ai-questions-title"
+          className="border-info-border bg-info-subtle rounded-card border p-4"
+        >
+          <div className="flex items-start gap-3">
+            <MessageCircleQuestion
+              aria-hidden="true"
+              className="text-info mt-0.5 size-5 shrink-0"
+            />
+            <div>
+              <h2 className="font-semibold" id="ai-questions-title">
+                Pour un plan plus précis
+              </h2>
+              <ul className="mt-1 list-disc space-y-1 pl-4 text-sm leading-6">
+                {plan.questions?.map((question) => (
+                  <li key={question}>{question}</li>
                 ))}
-              </ol>
-              {form.formState.errors.tasks?.root ? (
-                <p className="text-destructive mt-3 text-sm">
-                  {form.formState.errors.tasks.root.message}
-                </p>
-              ) : selectedTaskCount === 0 ? (
-                <p className="text-destructive mt-3 text-sm">
-                  Sélectionnez au moins une tâche.
+              </ul>
+              <Button
+                className="mt-2 px-0"
+                onClick={onEditBrief}
+                size="sm"
+                type="button"
+                variant="link"
+              >
+                Compléter mon brief
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      <section
+        aria-labelledby="ai-schedule-title"
+        className="bg-card rounded-card border p-4 shadow-xs sm:p-5"
+      >
+        <h2 className="sr-only" id="ai-schedule-title">
+          Calendrier
+        </h2>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+          <div className="space-y-1.5">
+            <label className="text-label" htmlFor="ai-start-date">
+              Démarrage
+            </label>
+            <Input
+              id="ai-start-date"
+              type="date"
+              {...form.register("startDate")}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-label" htmlFor="ai-target-date">
+              Livraison attendue
+            </label>
+            <Input
+              aria-invalid={Boolean(errors.targetDate)}
+              id="ai-target-date"
+              type="date"
+              {...form.register("targetDate")}
+            />
+          </div>
+          <Button
+            disabled={selected.length === 0 || Boolean(errors.targetDate)}
+            isLoading={schedulePlan.isPending}
+            onClick={() => void reschedule(form.getValues("targetDate"))}
+            type="button"
+            variant="outline"
+          >
+            <RefreshCw aria-hidden="true" className="size-4" />
+            Recalculer les dates
+          </Button>
+          <p className="text-muted-foreground text-sm sm:ml-auto sm:text-right">
+            {totalHours > 0 ? `≈ ${String(totalHours)} h de travail` : null}
+            {lastDay ? (
+              <span className="text-foreground block font-medium">
+                Fin prévue le {formatCalendarDay(lastDay, "long")}
+              </span>
+            ) : null}
+          </p>
+        </div>
+        {errors.targetDate ? (
+          <p className="text-destructive mt-2 text-sm" role="alert">
+            {errors.targetDate.message}
+          </p>
+        ) : null}
+        <label className="text-muted-foreground mt-3 flex w-fit cursor-pointer items-start gap-2.5 text-sm leading-6">
+          <Checkbox
+            className="mt-1"
+            {...form.register("skipsHolidays", {
+              onChange: () => void reschedule(form.getValues("targetDate")),
+            })}
+          />
+          <span>
+            Éviter les jours fériés français
+            {skippedHolidays.length > 0
+              ? ` (${skippedHolidays.map((day) => formatCalendarDay(day, "short")).join(", ")})`
+              : ""}
+          </span>
+        </label>
+        <div className="mt-3 empty:hidden">
+          <FormError error={schedulePlan.error} />
+        </div>
+      </section>
+
+      {issues.length > 0 || plan.warnings.length > 0 ? (
+        <section aria-labelledby="ai-checks-title" className="space-y-2">
+          <h2 className="text-sm font-semibold" id="ai-checks-title">
+            À vérifier
+          </h2>
+          <ul className="text-muted-foreground space-y-1 text-sm leading-6">
+            {issues.map((issue) => (
+              <li className="flex items-start gap-2" key={issue.message}>
+                <CalendarClock
+                  aria-hidden="true"
+                  className="text-warning mt-1 size-4 shrink-0"
+                />
+                <span>
+                  {issue.message}{" "}
+                  <button
+                    className="text-brand cursor-pointer font-medium underline-offset-4 hover:underline"
+                    onClick={() => {
+                      openTask(issue.taskOrder);
+                    }}
+                    type="button"
+                  >
+                    Corriger
+                  </button>
+                </span>
+              </li>
+            ))}
+            {plan.warnings.map((warning) => (
+              <li className="flex items-start gap-2" key={warning}>
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="text-warning mt-1 size-4 shrink-0"
+                />
+                {warning}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <div className="space-y-5">
+        {sections.map(({ key, milestone, rows }) => (
+          <section aria-label={firstFilled(milestone?.phase, key)} key={key}>
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
+              <h2 className="font-semibold">
+                {firstFilled(milestone?.phase, milestone?.name, "Sans jalon")}
+              </h2>
+              {milestone ? (
+                <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+                  <Flag aria-hidden="true" className="text-brand size-3.5" />
+                  {milestone.name}
+                  {milestone.dueDate
+                    ? `, le ${formatCalendarDay(milestone.dueDate, "short")}`
+                    : ""}
                 </p>
               ) : null}
-            </CardContent>
-          </Card>
-
-          <div className="space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Progression proposée</CardTitle>
-                <CardDescription>
-                  Jalons consultatifs, reliés aux tâches actuellement
-                  sélectionnées.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <AIMilestoneTimeline
-                  milestones={plan.milestones}
-                  tasks={reviewedTasks}
+            </div>
+            <ol className="rounded-card divide-y overflow-hidden border shadow-xs">
+              {rows.map(({ index, task }) => (
+                <AITaskReviewCard
+                  dependencyOptions={withoutLoops(
+                    graph,
+                    task.sourceOrder,
+                    [...selectedOrders].concat(
+                      task.dependsOn.filter(
+                        (order) => !selectedOrders.has(order),
+                      ),
+                    ),
+                  ).map((order) => ({
+                    id: String(order),
+                    title: titles.get(order) ?? "",
+                  }))}
+                  errors={errors.tasks?.[index]}
+                  expanded={expanded.has(task.sourceOrder)}
+                  index={index}
+                  key={task.sourceOrder}
+                  members={members}
+                  milestoneNames={milestoneNames}
+                  onAssigneeChange={(userId) => {
+                    form.setValue(
+                      `tasks.${String(index) as `${number}`}.assignedUserId`,
+                      userId,
+                      {
+                        shouldDirty: true,
+                      },
+                    );
+                  }}
+                  onDependenciesChange={(orders) => {
+                    form.setValue(
+                      `tasks.${String(index) as `${number}`}.dependsOn`,
+                      orders,
+                      {
+                        shouldDirty: true,
+                      },
+                    );
+                  }}
+                  onPriorityChange={(priority) => {
+                    form.setValue(
+                      `tasks.${String(index) as `${number}`}.priority`,
+                      priority,
+                      { shouldDirty: true },
+                    );
+                  }}
+                  onToggle={() => {
+                    setExpanded((current) => {
+                      const next = new Set(current);
+                      if (!next.delete(task.sourceOrder)) {
+                        next.add(task.sourceOrder);
+                      }
+                      return next;
+                    });
+                  }}
+                  prerequisites={resolveDependencies(
+                    graph,
+                    task.sourceOrder,
+                    (order) => selectedOrders.has(order),
+                  ).map((order) => titles.get(order) ?? "")}
+                  register={form.register}
+                  task={task}
                 />
-              </CardContent>
-            </Card>
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>À vérifier</CardTitle>
-                <CardDescription>
-                  Points détectés à partir du brouillon actuel.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <AIPlanWarnings
-                  onOpenTask={openTask}
-                  warnings={reviewWarnings}
-                />
-                {reviewWarnings.length === 0 ? (
-                  <p className="text-muted-foreground text-sm">
-                    Aucun point bloquant détecté.
-                  </p>
-                ) : null}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-
+      <div className="bg-card/95 rounded-card shadow-floating sticky bottom-3 z-10 space-y-3 border p-3 backdrop-blur sm:p-4">
         <FormError error={error} message={getAIApplyErrorMessage(error)} />
-        <div className="bg-card/95 sticky bottom-3 z-20 flex flex-col items-stretch justify-between gap-3 rounded-xl border p-4 shadow-lg backdrop-blur sm:bottom-4 sm:flex-row sm:items-center">
-          <div>
-            <p aria-live="polite" className="text-sm font-medium">
-              {creationSummary}
-            </p>
-            <p className="text-muted-foreground mt-1 text-xs">
-              Une confirmation explicite est requise avant toute création.
-            </p>
-          </div>
-          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p aria-live="polite" className="text-sm">
+            {selected.length === 0
+              ? "Gardez au moins une tâche."
+              : `${plural(selected.length, "tâche")} sur ${String(tasks.length)}, toutes modifiables ensuite.`}
+          </p>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
             <Button
-              className="w-full sm:w-auto"
               disabled={isApplying}
-              onClick={onCancel}
+              onClick={onDiscard}
+              size="lg"
               type="button"
-              variant="outline"
+              variant="ghost"
             >
-              Ignorer le brouillon
+              Abandonner
             </Button>
             <Button
-              disabled={
-                isApplying ||
-                selectedTaskCount === 0 ||
-                hasBlockingWarning ||
-                !form.formState.isValid
-              }
-              className="w-full sm:w-auto"
+              disabled={selected.length === 0}
               isLoading={isApplying}
-              loadingLabel="Application du plan en cours"
+              loadingLabel="Création en cours"
+              size="lg"
               type="submit"
             >
-              Appliquer le plan
+              {draft.projectId ? "Ajouter au projet" : "Créer le projet"}
             </Button>
           </div>
         </div>
-      </form>
-
-      <Dialog
-        open={confirmationValues !== null}
-        onOpenChange={(open) => {
-          if (!open && !isApplying) setConfirmationValues(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Confirmer l’application du plan</DialogTitle>
-            <DialogDescription>
-              {existingProjectId
-                ? `Vous allez ajouter ${selectedTaskCountLabel} tâche${selectedTaskCount > 1 ? "s" : ""} au projet « ${existingProjectName ?? "ce projet"} », dont ${assignmentLabel}. Cette action modifiera TaskMiner.`
-                : `Vous allez créer le projet « ${confirmationValues?.projectName ?? suggestedProjectName} » et ${selectedTaskCountLabel} tâche${selectedTaskCount > 1 ? "s" : ""}, dont ${assignmentLabel}. Cette action modifiera TaskMiner.`}
-            </DialogDescription>
-          </DialogHeader>
-          <FormError error={error} message={getAIApplyErrorMessage(error)} />
-          <DialogFooter>
-            <Button
-              disabled={isApplying}
-              onClick={() => {
-                setConfirmationValues(null);
-              }}
-              type="button"
-              variant="outline"
-            >
-              Annuler
-            </Button>
-            <Button
-              isLoading={isApplying}
-              loadingLabel="Application du plan en cours"
-              onClick={() => void confirmApplication()}
-              type="button"
-            >
-              Confirmer et créer
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </section>
+      </div>
+    </form>
   );
 }

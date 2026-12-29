@@ -3,17 +3,19 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getDashboard, getDashboardProjects } from "@/api/dashboard";
+import { getDashboard, getDashboardProjects, getHome } from "@/api/dashboard";
 import {
   dashboardKeys,
   useDashboard,
   useDashboardProjects,
+  useHome,
 } from "@/features/dashboard/hooks";
 import { dashboardFixture } from "@/test/dashboard-fixtures";
 
 vi.mock("@/api/dashboard", () => ({
   getDashboard: vi.fn(),
   getDashboardProjects: vi.fn(),
+  getHome: vi.fn(),
 }));
 
 const mockedGetDashboard = vi.mocked(getDashboard);
@@ -83,5 +85,31 @@ describe("useDashboard", () => {
       projectParams,
     ]);
     expect(mockedGetDashboardProjects).toHaveBeenCalledWith(projectParams);
+  });
+
+  it("waits for a workspace before loading its home", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const mockedHome = vi.mocked(getHome);
+    mockedHome.mockResolvedValue({} as Awaited<ReturnType<typeof getHome>>);
+
+    const { rerender, result } = renderHook(
+      ({ id }: { id: string | null }) => useHome(id),
+      { initialProps: { id: null as string | null }, wrapper },
+    );
+    expect(mockedHome).not.toHaveBeenCalled();
+
+    rerender({ id: "workspace-1" });
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(mockedHome).toHaveBeenCalledExactlyOnceWith(
+      "workspace-1",
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    );
   });
 });

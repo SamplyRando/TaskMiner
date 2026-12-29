@@ -16,6 +16,7 @@ import { useAuthStore } from "@/store/auth-store";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { linkedInInsightTag } from "@/lib/linkedin-insight";
 import { metaPixel } from "@/lib/meta-pixel";
+import { countPublicEvent } from "@/lib/product-events";
 import type { GoogleAuthResponse } from "@/types/auth";
 
 export function RegisterPage() {
@@ -60,6 +61,7 @@ export function RegisterPage() {
     result: GoogleAuthResponse,
   ): Promise<void> => {
     if (result.is_new_user) {
+      countPublicEvent("signup_started");
       metaPixel.track("CompleteRegistration");
       await linkedInInsightTag
         .trackRegistrationConversion(result.user.id)
@@ -74,7 +76,7 @@ export function RegisterPage() {
 
   return (
     <AuthShell
-      description="Préparez votre premier espace de travail."
+      description="Décrivez votre projet, TaskMiner prépare le plan de travail."
       title="Créer un compte"
     >
       <GoogleAuthButton mode="authenticate" onSuccess={handleGoogleSuccess} />
@@ -83,11 +85,18 @@ export function RegisterPage() {
         <span className="text-muted-foreground text-xs uppercase">ou</span>
         <span className="bg-border h-px flex-1" />
       </div>
-      <RegisterForm
-        isLoading={isLoading}
-        onSubmit={handleRegister}
-        serverError={error}
-      />
+      {/* Started means something was typed, not that the page was seen. */}
+      <div
+        onChange={() => {
+          countPublicEvent("signup_started");
+        }}
+      >
+        <RegisterForm
+          isLoading={isLoading}
+          onSubmit={handleRegister}
+          serverError={error}
+        />
+      </div>
       <p className="text-muted-foreground text-center text-xs leading-5">
         En créant un compte, vous reconnaissez avoir pris connaissance de nos{" "}
         <Link

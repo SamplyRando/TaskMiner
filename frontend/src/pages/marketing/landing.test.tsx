@@ -29,7 +29,7 @@ describe("LandingPage", () => {
       "Où en est vraiment le travail ?",
       "Toute l’équipe sur le même plan.",
       "L’IA propose. Vous décidez.",
-      "Des tarifs simples, par workspace.",
+      "Des tarifs simples, par espace de travail.",
       "Ce qu’il faut savoir avant de commencer.",
       "Votre prochain projet peut commencer par un plan clair.",
     ]);

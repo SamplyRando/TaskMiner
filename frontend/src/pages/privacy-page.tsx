@@ -70,7 +70,7 @@ export function PrivacyPage() {
               elles sont utilisées et comment exercer vos droits.
             </p>
             <p className="text-muted-foreground text-sm">
-              Dernière mise à jour : 8 novembre 2026
+              Dernière mise à jour : 29 décembre 2026
             </p>
           </header>
 
@@ -126,6 +126,13 @@ export function PrivacyPage() {
                 techniques de facturation. Les données de carte sont traitées
                 dans l’interface Stripe et ne sont pas enregistrées par
                 TaskMiner ;
+              </li>
+              <li>
+                preuves contractuelles : référence et dates du contrat Pro,
+                demande d’accès immédiat, et, si vous vous rétractez ou
+                résiliez, nom et adresse e-mail indiqués dans votre demande. Ces
+                éléments sont conservés même si l’espace de travail ou le compte
+                est supprimé ;
               </li>
               <li>
                 uniquement si vous l’acceptez, données de navigation et
@@ -266,6 +273,16 @@ export function PrivacyPage() {
               ne dépose pas de cookie : les visites sont distinguées par une
               empreinte calculée à partir de la requête et renouvelée chaque
               jour.
+            </p>
+            <p>
+              TaskMiner compte aussi, sur ses propres serveurs, les grandes
+              étapes d’utilisation du service (visite de l’accueil, début
+              d’inscription, création d’un compte ou d’un projet, génération par
+              l’IA, abonnement). Les visites et les débuts d’inscription sont de
+              simples compteurs, sans identifiant ni traceur. Les étapes
+              suivantes sont rattachées à l’identifiant technique du compte,
+              sans adresse e-mail ni contenu de vos briefs, projets ou tâches,
+              et ne sont transmises à aucun outil publicitaire.
             </p>
             <h3 className="text-foreground text-base font-semibold">
               Pixel Meta, soumis à votre consentement

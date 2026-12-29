@@ -5,6 +5,7 @@ from hashlib import sha256
 import hmac
 import logging
 from secrets import token_urlsafe
+from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -37,6 +38,7 @@ class PasswordResetReuseError(Exception):
 @dataclass(frozen=True)
 class EmailVerificationResult:
     already_verified: bool
+    user_id: UUID | None = None
 
 
 class AccountLifecycleService:
@@ -106,8 +108,12 @@ class AccountLifecycleService:
             raise AccountActionTokenExpiredError
 
         already_verified = token.user.email_verified_at is not None
+        user_id = token.user_id
         self.token_repository.consume_email_verification(token, now=now)
-        return EmailVerificationResult(already_verified=already_verified)
+        return EmailVerificationResult(
+            already_verified=already_verified,
+            user_id=user_id,
+        )
 
     def request_password_reset(self, email: str) -> None:
         user = self._eligible_user(email)

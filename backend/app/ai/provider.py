@@ -7,7 +7,7 @@ from app.ai.schemas import (
     AIProjectContext,
     AIProjectPlanRequest,
     AIProjectPlanningContext,
-    AIProjectPlanResponse,
+    AIProjectPlanDraft,
 )
 
 
@@ -36,6 +36,8 @@ class AIProviderResult(Generic[ProviderResponseT]):
 
 class AIProviderError(Exception):
     """Base class for safe provider-facing generation failures."""
+
+    usage: AIProviderUsage | None = None
 
 
 class AIProviderConfigurationError(AIProviderError):
@@ -77,7 +79,7 @@ class AIProvider(Protocol):
         self,
         request: AIProjectPlanRequest,
         context: AIProjectPlanningContext,
-    ) -> AIProviderResult[AIProjectPlanResponse]:
+    ) -> AIProviderResult[AIProjectPlanDraft]:
         """Generate a structured draft without mutating TaskMiner resources."""
         ...
 

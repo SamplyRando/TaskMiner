@@ -1,10 +1,8 @@
+# Private and account pages are kept out of search results by the
+# X-Robots-Tag header (see vercel.json). They are not disallowed here: a
+# crawler that may not read a page cannot see that it must not be indexed.
 User-agent: *
 Allow: /
-Disallow: /app
-Disallow: /login
-Disallow: /register
-Disallow: /forgot-password
-Disallow: /reset-password
-Disallow: /verify-email
+Disallow: /api/
 
 Sitemap: https://www.taskminer.app/sitemap.xml

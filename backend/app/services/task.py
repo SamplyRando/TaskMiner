@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from app.core.events import (
@@ -12,7 +13,13 @@ from app.models.user import User
 from app.repositories.project import ProjectRepository
 from app.repositories.task import TaskRepository
 from app.schemas.pagination import PaginatedResponse
-from app.schemas.task import TaskCreate, TaskListParams, TaskRead, TaskUpdate
+from app.schemas.task import (
+    TaskCreate,
+    TaskListParams,
+    TaskRead,
+    TaskSubtaskWrite,
+    TaskUpdate,
+)
 from app.services.permission import PermissionService
 
 
@@ -26,6 +33,41 @@ class TaskNotFoundError(Exception):
 
 class TaskStatusInvalidError(Exception):
     """Raised when a status does not belong to the task's project workflow."""
+
+
+class TaskStructureError(Exception):
+    """Raised when dates, a milestone, or a dependency break project coherence."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+    def as_detail(self) -> dict[str, str]:
+        return {"code": self.code, "message": self.message}
+
+
+def creates_cycle(
+    edges: Sequence[tuple[UUID, UUID]],
+    task_id: UUID,
+    prerequisite_ids: Sequence[UUID],
+) -> bool:
+    """Tell whether task_id is reachable from one of its future prerequisites."""
+
+    graph: dict[UUID, list[UUID]] = {}
+    for source, target in edges:
+        if source != task_id:
+            graph.setdefault(source, []).append(target)
+    pending = list(prerequisite_ids)
+    visited: set[UUID] = set()
+    while pending:
+        current = pending.pop()
+        if current == task_id:
+            return True
+        if current not in visited:
+            visited.add(current)
+            pending.extend(graph.get(current, []))
+    return False
 
 
 class TaskService:
@@ -49,7 +91,10 @@ class TaskService:
     ) -> Task:
         project = self._get_accessible_project(owner, project_id)
         self.permission_service.require_task_management(owner, project.workspace_id)
-        task = self.repository.create(project, self._validated_data(project, data))
+        data = self._validated_data(project, data)
+        self._require_milestone(project, data.milestone_id)
+        self._active_prerequisites(project, data.dependency_ids)
+        task = self.repository.create(project, data)
         publish(self.task_created_event(owner, project, task))
         return task
 
@@ -144,11 +189,19 @@ class TaskService:
             task.project.workspace_id,
         )
         data = self._validated_update(task.project, data)
+        self._validate_structure(task, data)
         changed_fields = data.model_fields_set
         old_values = TaskRead.model_validate(task).model_dump(
             mode="json",
             include=changed_fields,
         )
+        if data.subtasks is not None:
+            self.repository.set_subtasks(task, data.subtasks)
+        if data.dependency_ids is not None:
+            task.prerequisites = self._active_prerequisites(
+                task.project,
+                data.dependency_ids,
+            )
         updated_task = self.repository.update(task, data)
         new_values = TaskRead.model_validate(updated_task).model_dump(
             mode="json",
@@ -275,10 +328,65 @@ class TaskService:
                 status=source.status,
                 priority=source.priority,
                 due_date=source.due_date,
+                start_date=source.start_date,
+                estimated_hours=source.estimated_hours,
+                milestone_id=source.milestone_id,
+                dependency_ids=source.dependency_ids,
+                subtasks=[
+                    TaskSubtaskWrite(title=item.title) for item in source.subtasks
+                ],
             ),
         )
         publish(self.task_created_event(actor, project, duplicate, source="duplicate"))
         return duplicate
+
+    def _validate_structure(self, task: Task, data: TaskUpdate) -> None:
+        changed = data.model_fields_set
+        start_date = data.start_date if "start_date" in changed else task.start_date
+        due_date = data.due_date if "due_date" in changed else task.due_date
+        if (
+            {"start_date", "due_date"} & changed
+            and start_date is not None
+            and due_date is not None
+            and start_date.date() > due_date.date()
+        ):
+            raise TaskStructureError(
+                "task_dates_inverted",
+                "The start date must not be after the due date.",
+            )
+        if "milestone_id" in changed:
+            self._require_milestone(task.project, data.milestone_id)
+        if data.dependency_ids:
+            edges = self.repository.lock_dependency_graph(task.project_id)
+            if creates_cycle(edges, task.id, data.dependency_ids):
+                raise TaskStructureError(
+                    "task_dependency_cycle",
+                    "This dependency would make tasks wait for each other.",
+                )
+            self._active_prerequisites(task.project, data.dependency_ids)
+
+    @staticmethod
+    def _require_milestone(project: Project, milestone_id: UUID | None) -> None:
+        if milestone_id is not None and all(
+            milestone.id != milestone_id for milestone in project.milestones
+        ):
+            raise TaskStructureError(
+                "task_milestone_invalid",
+                "This milestone does not belong to the project.",
+            )
+
+    def _active_prerequisites(
+        self,
+        project: Project,
+        task_ids: Sequence[UUID],
+    ) -> list[Task]:
+        tasks = self.repository.list_active_in_project(project.id, task_ids)
+        if len(tasks) != len(set(task_ids)):
+            raise TaskStructureError(
+                "task_dependency_invalid",
+                "A prerequisite does not belong to the project.",
+            )
+        return tasks
 
     @staticmethod
     def _resolve_status(project: Project, requested: str) -> str:

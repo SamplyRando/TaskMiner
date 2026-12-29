@@ -62,7 +62,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
       <div className="bg-card rounded-card border">
         <EmptyState
           action={emptyAction}
-          description="Les prochains événements de ce workspace apparaîtront ici."
+          description="Les prochains événements de l’équipe apparaîtront ici."
           icon={Activity}
           title="Aucune activité"
         />

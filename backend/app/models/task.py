@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    Integer,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -22,12 +23,15 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.database import Base
 from app.models.mixins import SoftDeleteMixin, TimestampMixin
+from app.models.task_structure import TaskDependency
 
 if TYPE_CHECKING:
     from app.models.attachment import Attachment
     from app.models.comment import Comment
     from app.models.project import Project
+    from app.models.project_milestone import ProjectMilestone
     from app.models.project_task_status import ProjectTaskStatus
+    from app.models.task_structure import TaskSubtask
     from app.models.user import User
 
 
@@ -54,6 +58,10 @@ class Task(SoftDeleteMixin, TimestampMixin, Base):
     __tablename__ = "tasks"
     __table_args__ = (
         CheckConstraint("title <> ''", name="ck_tasks_title_not_empty"),
+        CheckConstraint(
+            "estimated_hours IS NULL OR estimated_hours > 0",
+            name="ck_tasks_estimated_hours_positive",
+        ),
         ForeignKeyConstraint(
             ["project_id", "status"],
             ["project_task_statuses.project_id", "project_task_statuses.key"],
@@ -93,6 +101,27 @@ class Task(SoftDeleteMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    start_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    estimated_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    position: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    milestone_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey(
+            "project_milestones.id",
+            name="fk_tasks_milestone_id",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+        index=True,
+    )
     project_id: Mapped[UUID] = mapped_column(
         PostgreSQLUUID(as_uuid=True),
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -115,6 +144,26 @@ class Task(SoftDeleteMixin, TimestampMixin, Base):
         back_populates="assigned_tasks",
         foreign_keys=[assigned_user_id],
     )
+    milestone: Mapped[ProjectMilestone | None] = relationship(
+        back_populates="tasks",
+        lazy="selectin",
+    )
+    prerequisites: Mapped[list[Task]] = relationship(
+        secondary=TaskDependency.__table__,
+        primaryjoin=lambda: Task.id == TaskDependency.task_id,
+        secondaryjoin=lambda: Task.id == TaskDependency.depends_on_task_id,
+        order_by=lambda: Task.position,
+        lazy="selectin",
+        join_depth=1,
+        passive_deletes=True,
+    )
+    subtasks: Mapped[list[TaskSubtask]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="TaskSubtask.position",
+        lazy="selectin",
+    )
     attachments: Mapped[list[Attachment]] = relationship(
         back_populates="task",
         cascade="all, delete-orphan",
@@ -125,6 +174,34 @@ class Task(SoftDeleteMixin, TimestampMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+    @property
+    def milestone_name(self) -> str | None:
+        return self.milestone.name if self.milestone is not None else None
+
+    @property
+    def project_name(self) -> str:
+        return self.project.name
+
+    @property
+    def assigned_user_name(self) -> str | None:
+        return self.assigned_user.full_name if self.assigned_user is not None else None
+
+    @property
+    def dependencies(self) -> list[Task]:
+        """Prerequisites still visible to users; deleted ones never block."""
+
+        return [task for task in self.prerequisites if task.deleted_at is None]
+
+    @property
+    def dependency_ids(self) -> list[UUID]:
+        return [task.id for task in self.dependencies]
+
+    @property
+    def is_blocked(self) -> bool:
+        return not self.status_is_completed and any(
+            not task.status_is_completed for task in self.dependencies
+        )
 
     @property
     def status_label(self) -> str:

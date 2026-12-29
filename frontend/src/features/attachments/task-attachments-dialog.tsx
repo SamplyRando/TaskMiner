@@ -44,7 +44,7 @@ const getAttachmentErrorMessage = (error: unknown): string => {
     error.status === 409 &&
     getAttachmentErrorCode(error) === "attachment_storage_quota_exceeded"
   ) {
-    return "Le quota de stockage des pièces jointes du workspace est dépassé.";
+    return "Le quota de stockage des pièces jointes est dépassé.";
   }
   if (error.status === 413) {
     return "Ce fichier dépasse la taille maximale autorisée de 10 Mo.";

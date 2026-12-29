@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -384,7 +384,10 @@ describe("InvitationsPage", () => {
         acceptedWorkspace.id,
       );
     });
-    expect(await screen.findByText("Invitation acceptée.")).toBeInTheDocument();
+    // The new member lands on the home page of the joined workspace.
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Accepter" })).toBeNull();
+    });
   });
 
   it("declines a recipient invitation through revocation", async () => {
@@ -416,14 +419,12 @@ describe("InvitationsPage", () => {
   });
 
   it("reloads invitations and permissions after a workspace change", async () => {
-    const user = userEvent.setup();
     renderPage();
 
     await screen.findByText(invitationFixture.email);
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Workspace actif" }),
-      secondWorkspace.id,
-    );
+    act(() => {
+      useWorkspaceStore.setState({ activeWorkspaceId: secondWorkspace.id });
+    });
 
     await waitFor(() => {
       expect(mockedPermissions).toHaveBeenCalledWith(secondWorkspace.id);
@@ -450,7 +451,7 @@ describe("InvitationsPage", () => {
 
   it.each([
     [403, "Accès aux invitations restreint"],
-    [404, "Workspace introuvable"],
+    [404, "Espace de travail introuvable"],
   ])("renders a dedicated %s state", async (status, title) => {
     mockedPermissions.mockRejectedValue(new ApiError("Denied", status));
     renderPage();

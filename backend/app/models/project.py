@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -13,6 +14,7 @@ from app.database.database import Base
 from app.models.mixins import SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
+    from app.models.project_milestone import ProjectMilestone
     from app.models.project_task_status import ProjectTaskStatus
     from app.models.task import Task
     from app.models.workspace import Workspace
@@ -37,6 +39,16 @@ class Project(SoftDeleteMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    start_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    objectives: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
     workspace_id: Mapped[UUID] = mapped_column(
         PostgreSQLUUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="CASCADE"),
@@ -53,11 +65,19 @@ class Project(SoftDeleteMixin, TimestampMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    milestones: Mapped[list[ProjectMilestone]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ProjectMilestone.position",
+        lazy="selectin",
+    )
     task_statuses: Mapped[list[ProjectTaskStatus]] = relationship(
         back_populates="project",
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="ProjectTaskStatus.position",
+        lazy="selectin",
     )
 
     @property

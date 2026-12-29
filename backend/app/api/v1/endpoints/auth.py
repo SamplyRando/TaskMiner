@@ -30,6 +30,7 @@ from app.services.account_lifecycle import (
     AccountActionTokenInvalidError,
     PasswordResetReuseError,
 )
+from app.services.product_event import record_product_event
 from app.services.user import (
     EmailNotVerifiedError,
     InvalidCredentialsError,
@@ -77,6 +78,11 @@ def register_user(
             forwarded_for=request.headers.get("X-Forwarded-For"),
         )
         user = service.register(data)
+        record_product_event(
+            "signup_completed",
+            user_id=user.id,
+            dedupe_key=str(user.id),
+        )
         lifecycle_service.send_initial_verification(user)
         return user
     except RequestRateLimitExceededError as exc:
@@ -194,6 +200,17 @@ def authenticate_with_google(
             "google_account_unavailable",
             "Ce compte TaskMiner n’est pas disponible.",
         ) from exc
+    if result.is_new_user:
+        record_product_event(
+            "signup_completed",
+            user_id=result.user.id,
+            dedupe_key=str(result.user.id),
+        )
+        record_product_event(
+            "email_verified",
+            user_id=result.user.id,
+            dedupe_key=str(result.user.id),
+        )
     return GoogleAuthResponse(
         access_token=result.access_token,
         user=UserRead.model_validate(result.user),
@@ -341,6 +358,12 @@ def confirm_email_verification(
                 "message": "Ce lien de vérification est invalide.",
             },
         ) from exc
+    if result.user_id is not None:
+        record_product_event(
+            "email_verified",
+            user_id=result.user_id,
+            dedupe_key=str(result.user_id),
+        )
     return AccountActionResponse(
         message="Votre adresse e-mail est vérifiée.",
         already_completed=result.already_verified,

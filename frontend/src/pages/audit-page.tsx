@@ -7,12 +7,10 @@ import { AuditFilters } from "@/components/audit/audit-filters";
 import { AuditLiveBadge } from "@/components/audit/audit-live-badge";
 import { AuditTimeline } from "@/components/audit/audit-timeline";
 import { AuditTimelineSkeleton } from "@/components/audit/audit-timeline-skeleton";
-import { EmptyState } from "@/components/empty-state";
 import { EmptyStateLink } from "@/components/empty-state-link";
 import { EntityPageHeader } from "@/components/entity-page-header";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
-import { WorkspaceSelector } from "@/components/workspace-selector";
 import {
   useAuditStream,
   useInfiniteWorkspaceAudit,
@@ -41,7 +39,7 @@ function AuditPermissionState() {
       </p>
       <p className="text-muted-foreground mt-1.5 max-w-lg text-sm leading-relaxed">
         Le journal d’audit est réservé aux propriétaires et administrateurs de
-        ce workspace.
+        cet espace de travail.
       </p>
     </div>
   );
@@ -53,9 +51,11 @@ function AuditNotFoundState() {
       <span className="bg-surface-sunken text-muted-foreground flex size-11 items-center justify-center rounded-lg border">
         <FileSearch aria-hidden="true" className="size-5" />
       </span>
-      <p className="mt-4 font-semibold tracking-tight">Workspace introuvable</p>
+      <p className="mt-4 font-semibold tracking-tight">
+        Espace de travail introuvable
+      </p>
       <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed">
-        Ce workspace n’existe plus ou ne vous est pas accessible.
+        Cet espace de travail n’existe plus ou ne vous est pas accessible.
       </p>
     </div>
   );
@@ -136,23 +136,10 @@ export function AuditPage() {
         actions={
           <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:items-center">
             <AuditLiveBadge status={stream.status} />
-            <div className="w-full sm:w-56">
-              <WorkspaceSelector
-                compact
-                disabled={workspace.isPending}
-                onValueChange={(workspaceId) => {
-                  workspace.selectWorkspace(workspaceId);
-                  setFilterState(emptyAuditFilters);
-                  setSelectedLog(null);
-                }}
-                value={workspace.activeWorkspaceId}
-                workspaces={workspace.workspaces}
-              />
-            </div>
           </div>
         }
         description="Consultez en direct la trace immuable des opérations sensibles."
-        title="Audit"
+        title="Journal d’audit"
       />
 
       {workspace.isError ? (
@@ -160,23 +147,6 @@ export function AuditPage() {
           error={workspace.error}
           onRetry={() => void workspace.refetch()}
         />
-      ) : null}
-
-      {!workspace.isPending &&
-      !workspace.isError &&
-      workspace.workspaces.length === 0 ? (
-        <div className="bg-card rounded-card border">
-          <EmptyState
-            action={
-              <EmptyStateLink to="/app/workspace">
-                Créer un workspace
-              </EmptyStateLink>
-            }
-            description="Créez un workspace pour commencer à alimenter le journal d’audit."
-            icon={FileSearch}
-            title="Aucun workspace"
-          />
-        </div>
       ) : null}
 
       {workspace.activeWorkspaceId && !workspace.isError ? (

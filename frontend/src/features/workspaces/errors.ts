@@ -15,5 +15,5 @@ export const getWorkspaceDeletionErrorMessage = (
   if (!isRecord(detail) || detail.code !== SUBSCRIPTION_ATTACHED_CODE) {
     return undefined;
   }
-  return "Ce workspace possède encore un abonnement actif. Annulez d’abord l’abonnement et attendez sa date de fin avant de supprimer le workspace.";
+  return "Cet espace possède encore un abonnement. Résiliez-le d’abord, puis attendez sa date de fin avant de supprimer l’espace.";
 };

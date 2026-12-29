@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 import logging
+from decimal import Decimal
 from math import ceil
 from time import monotonic
 from typing import Literal, TypeVar
@@ -17,16 +18,21 @@ from app.ai.provider import (
     AIProviderResult,
     AIProviderTimeoutError,
     AIProviderUnavailableError,
+    AIProviderUsage,
 )
 from app.ai.schemas import AIWorkspaceUsageResponse
 from app.models.user import User
 from app.repositories.ai_usage import AIUsageRepository
 from app.services.permission import PermissionService
+from app.services.product_event import record_product_event
 from app.services.subscription import PlanLimitExceededError, SubscriptionService
 from app.subscriptions.plans import PlanCode
 
 
 logger = logging.getLogger(__name__)
+
+# Failed generations are not charged; this cap keeps retries from being abused.
+MAX_FAILURES_PER_DAY = 20
 
 AIUsageOperation = Literal["project_plan", "project_change_plan"]
 GenerationT = TypeVar("GenerationT")
@@ -108,13 +114,21 @@ class AIUsageService:
             operation_type=operation_type,
             provider=provider,
         )
+        self._measure(operation_type, "ai_generation_started", user.id, event_id)
         started = monotonic()
         try:
             result = await generate()
         except AIProviderError as error:
             latency_ms = self._latency_ms(started)
             error_code = self._provider_error_code(error)
-            self._complete_failure(event_id, latency_ms, error_code)
+            self._complete_failure(
+                event_id,
+                latency_ms,
+                error_code,
+                provider,
+                error.usage,
+            )
+            self._measure(operation_type, "ai_generation_failed", user.id, event_id)
             self._log_event(
                 workspace_id=workspace_id,
                 operation_type=operation_type,
@@ -127,7 +141,8 @@ class AIUsageService:
         except Exception as error:
             latency_ms = self._latency_ms(started)
             error_code = "unknown_provider_error"
-            self._complete_failure(event_id, latency_ms, error_code)
+            self._complete_failure(event_id, latency_ms, error_code, provider)
+            self._measure(operation_type, "ai_generation_failed", user.id, event_id)
             self._log_event(
                 workspace_id=workspace_id,
                 operation_type=operation_type,
@@ -143,18 +158,7 @@ class AIUsageService:
         input_tokens = usage.input_tokens if usage is not None else None
         output_tokens = usage.output_tokens if usage is not None else None
         total_tokens = usage.total_tokens if usage is not None else None
-        try:
-            estimated_cost = self.cost_estimator.estimate(provider.model_name, usage)
-        except Exception:
-            logger.warning(
-                "ai_cost_estimation_unavailable workspace_id=%s "
-                "operation_type=%s provider=%s model=%s",
-                workspace_id,
-                operation_type,
-                provider.provider_name,
-                provider.model_name,
-            )
-            estimated_cost = None
+        estimated_cost = self._estimate_cost(provider, usage)
         event = self.repository.get(event_id)
         if event is None:
             raise RuntimeError("AI usage reservation is missing.")
@@ -178,7 +182,37 @@ class AIUsageService:
             output_tokens=output_tokens,
             total_tokens=total_tokens,
         )
+        self._measure(operation_type, "ai_generation_completed", user.id, event_id)
         return result.value
+
+    @staticmethod
+    def _measure(
+        operation_type: AIUsageOperation,
+        name: Literal[
+            "ai_generation_started",
+            "ai_generation_completed",
+            "ai_generation_failed",
+        ],
+        user_id: UUID,
+        event_id: UUID,
+    ) -> None:
+        if operation_type == "project_plan":
+            record_product_event(name, user_id=user_id, dedupe_key=str(event_id))
+
+    def _estimate_cost(
+        self,
+        provider: AIProvider,
+        usage: AIProviderUsage | None,
+    ) -> Decimal | None:
+        try:
+            return self.cost_estimator.estimate(provider.model_name, usage)
+        except Exception:
+            logger.warning(
+                "ai_cost_estimation_unavailable provider=%s model=%s",
+                provider.provider_name,
+                provider.model_name,
+            )
+            return None
 
     def get_workspace_usage(
         self,
@@ -255,6 +289,15 @@ class AIUsageService:
             if usage_count >= request_limit:
                 raise AIMonthlyQuotaExceededError(plan, request_limit)
 
+            if (
+                self.repository.count_user_failures_since(
+                    user.id,
+                    now - timedelta(days=1),
+                )
+                >= MAX_FAILURES_PER_DAY
+            ):
+                raise AIRateLimitExceededError(3_600)
+
             rate_count = self.repository.count_user_requests_since(
                 workspace_id,
                 user.id,
@@ -300,6 +343,8 @@ class AIUsageService:
         event_id: UUID,
         latency_ms: int,
         error_code: str,
+        provider: AIProvider,
+        usage: AIProviderUsage | None = None,
     ) -> None:
         event = self.repository.get(event_id)
         if event is None:
@@ -308,6 +353,12 @@ class AIUsageService:
             event,
             latency_ms=latency_ms,
             error_code=error_code,
+            input_tokens=usage.input_tokens if usage is not None else None,
+            output_tokens=usage.output_tokens if usage is not None else None,
+            total_tokens=usage.total_tokens if usage is not None else None,
+            estimated_cost_usd=(
+                self._estimate_cost(provider, usage) if usage is not None else None
+            ),
         )
         self.repository.commit()
 

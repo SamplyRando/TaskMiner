@@ -1,4 +1,10 @@
-import type { LegacyTaskStatus, TaskPriority, TaskStatus } from "@/types/task";
+import type { Project } from "@/types/project";
+import type {
+  LegacyTaskStatus,
+  Task,
+  TaskPriority,
+  TaskStatus,
+} from "@/types/task";
 
 export type ActivityEvent =
   | "workspace_created"
@@ -208,4 +214,17 @@ export type DashboardData = {
   task_creation_trend: DashboardTrendPoint[];
   trends: DashboardTrends;
   filter_options: DashboardFilterOptions;
+};
+
+export type HomeTaskGroup = {
+  items: Task[];
+  total: number;
+};
+
+export type HomeData = {
+  projects: Project[];
+  project_total: number;
+  overdue: HomeTaskGroup;
+  today: HomeTaskGroup;
+  upcoming: HomeTaskGroup;
 };

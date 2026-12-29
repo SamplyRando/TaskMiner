@@ -17,8 +17,8 @@ import { cn } from "@/lib/utils";
 const formatNumber = (value: number) => value.toLocaleString("fr-FR");
 
 const limitLines = (plan: PlanCatalogEntry) => [
-  `${formatNumber(plan.limits.members)} membres par workspace`,
-  `${formatNumber(plan.limits.projects)} projets par workspace`,
+  `${formatNumber(plan.limits.members)} membres par espace de travail`,
+  `${formatNumber(plan.limits.projects)} projets par espace de travail`,
   `${formatNumber(plan.limits.ai_requests_per_month)} requêtes TaskMiner AI par mois`,
 ];
 
@@ -120,8 +120,8 @@ export function PricingSection() {
           align="center"
           eyebrow="Tarifs"
           id="marketing-pricing-title"
-          lead="Commencez gratuitement, sans limite de durée. Passez un workspace à Pro quand votre équipe a besoin de plus de capacité."
-          title="Des tarifs simples, par workspace."
+          lead="Commencez gratuitement, sans limite de durée. Passez votre espace de travail à Pro quand votre équipe a besoin de plus de capacité."
+          title="Des tarifs simples, par espace de travail."
         />
 
         <div className="mx-auto mt-12 grid max-w-4xl items-stretch gap-6 md:grid-cols-2">
@@ -131,7 +131,7 @@ export function PricingSection() {
               note: "Sans carte bancaire.",
             }}
             extras={[
-              `${formatNumber(planCatalog.free.ownedWorkspaces)} workspace possédé`,
+              `${formatNumber(planCatalog.free.ownedWorkspaces)} espace de travail possédé`,
               "Toutes les fonctionnalités, TaskMiner AI compris",
             ]}
             plan={planCatalog.free}
@@ -141,15 +141,15 @@ export function PricingSection() {
           <PlanCard
             cta={{
               label: "Créer mon espace",
-              note: "Le propriétaire du workspace passe ensuite à Pro depuis l’application, quand il le souhaite.",
+              note: "Le propriétaire de l’espace passe ensuite à Pro depuis l’application, quand il le souhaite.",
             }}
             extras={[
-              `Jusqu’à ${formatNumber(planCatalog.pro.ownedWorkspaces)} workspaces possédés`,
+              `Jusqu’à ${formatNumber(planCatalog.pro.ownedWorkspaces)} espaces de travail possédés`,
               "Toutes les fonctionnalités, TaskMiner AI compris",
             ]}
             featured
             plan={planCatalog.pro}
-            priceNote="par mois et par workspace"
+            priceNote="par mois et par espace de travail"
             tag="Pour les équipes"
             tagline="Pour les équipes qui pilotent davantage de projets et de membres."
           />
@@ -157,12 +157,12 @@ export function PricingSection() {
 
         <div className="text-muted-foreground mx-auto mt-8 max-w-3xl space-y-1.5 text-center text-xs leading-relaxed">
           <p>
-            Les limites de membres et de projets s’appliquent à chaque
-            workspace, et le nombre de membres inclut le propriétaire. En Free,
-            les requêtes TaskMiner AI sont partagées entre les workspaces Free
-            d’un même propriétaire&nbsp;; en Pro, elles sont propres au
-            workspace. Chaque workspace a son propre plan&nbsp;: l’abonnement
-            Pro concerne le workspace choisi.
+            Les limites de membres et de projets s’appliquent à chaque espace de
+            travail, et le nombre de membres inclut le propriétaire. Avec
+            l’offre gratuite, les requêtes TaskMiner AI sont partagées entre les
+            espaces gratuits d’un même propriétaire&nbsp;; en Pro, elles sont
+            propres à l’espace. L’abonnement Pro concerne l’espace de travail
+            choisi.
           </p>
           <p>
             Abonnement mensuel, paiement géré par Stripe, résiliable depuis

@@ -28,6 +28,7 @@ export function LoginPage() {
   useDocumentTitle("Connexion");
   const error = useAuthStore((state) => state.error);
   const isLoading = useAuthStore((state) => state.isLoading);
+  const sessionExpired = useAuthStore((state) => state.sessionExpired);
   const login = useAuthStore((state) => state.login);
   const location = useLocation();
   const navigate = useNavigate();
@@ -86,7 +87,7 @@ export function LoginPage() {
 
   return (
     <AuthShell
-      description="Retrouvez votre espace de travail TaskMiner."
+      description="Retrouvez vos projets et vos tâches."
       title="Connexion"
     >
       {state?.registrationSuccess ? (
@@ -95,6 +96,15 @@ export function LoginPage() {
           role="status"
         >
           Votre compte a été créé. Vous pouvez maintenant vous connecter.
+        </div>
+      ) : null}
+      {sessionExpired ? (
+        <div
+          className="border-info-border bg-info-subtle text-info rounded-md border px-3 py-2 text-sm"
+          role="status"
+        >
+          Votre session a expiré. Reconnectez-vous pour reprendre où vous en
+          étiez.
         </div>
       ) : null}
       <GoogleAuthButton mode="authenticate" onSuccess={handleGoogleSuccess} />

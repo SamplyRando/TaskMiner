@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/api/client";
-import { getDashboard, getDashboardProjects } from "@/api/dashboard";
+import { getDashboard, getDashboardProjects, getHome } from "@/api/dashboard";
 import { dashboardFixture } from "@/test/dashboard-fixtures";
 
 const params = { activity_limit: 8, period: "30d" as const };
@@ -38,6 +38,15 @@ describe("dashboard API", () => {
     await expect(getDashboardProjects(projectParams)).resolves.toEqual(page);
     expect(get).toHaveBeenCalledWith("/dashboard/projects", {
       params: projectParams,
+    });
+  });
+
+  it("loads the home of a workspace for the visitor's own day", async () => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: {} });
+
+    await getHome("workspace-1", "2026-12-29");
+    expect(get).toHaveBeenCalledWith("/dashboard/home", {
+      params: { today: "2026-12-29", workspace_id: "workspace-1" },
     });
   });
 });

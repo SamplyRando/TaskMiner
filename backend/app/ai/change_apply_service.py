@@ -137,10 +137,17 @@ class AIProjectChangeApplyService:
                 update_values = change.after.model_dump(
                     include={str(field) for field in change.changed_fields},
                 )
+                current = locked_tasks[change.task_id]
+                due_date = update_values.get("due_date")
+                if current.start_date and current.due_date and due_date:
+                    # Moving a deadline moves the task: it keeps its duration.
+                    update_values["start_date"] = current.start_date + (
+                        due_date - current.due_date
+                    )
                 task, event = self.task_service.stage_task_update(
                     user,
                     project,
-                    locked_tasks[change.task_id],
+                    current,
                     TaskUpdate.model_validate(update_values),
                     source=AI_APPLY_SOURCE,
                 )

@@ -46,16 +46,16 @@ const actionCopy: Record<
     button: "Supprimer définitivement mon accès",
   },
   leave: {
-    title: "Quitter le workspace",
+    title: "Quitter l’espace de travail",
     description:
-      "Vous perdrez immédiatement l’accès à ce workspace et à ses ressources.",
-    button: "Quitter le workspace",
+      "Vous perdrez immédiatement l’accès à cet espace de travail, à ses projets et à ses tâches.",
+    button: "Quitter l’espace de travail",
   },
   workspace: {
-    title: "Supprimer le workspace",
+    title: "Supprimer l’espace de travail",
     description:
-      "Le workspace et toutes ses ressources deviendront inaccessibles.",
-    button: "Supprimer le workspace",
+      "Ses projets, ses tâches et ses fichiers deviendront inaccessibles pour toute l’équipe. Le propriétaire peut le restaurer pendant 30 jours.",
+    button: "Supprimer l’espace de travail",
   },
 };
 
@@ -134,8 +134,8 @@ export function DangerZone({ onSuccess }: DangerZoneProps) {
         await deleteWorkspace.mutateAsync(activeWorkspaceId);
         onSuccess(
           nextWorkspace
-            ? `Workspace « ${deletedWorkspaceName ?? "actif"} » supprimé. « ${nextWorkspace.name} » est maintenant actif.`
-            : `Workspace « ${deletedWorkspaceName ?? "actif"} » supprimé. Créez un workspace pour continuer.`,
+            ? `Espace de travail « ${deletedWorkspaceName ?? "actif"} » supprimé. « ${nextWorkspace.name} » est maintenant actif.`
+            : `Espace de travail « ${deletedWorkspaceName ?? "actif"} » supprimé. Vous pouvez le restaurer ou en créer un autre.`,
         );
       }
       close();
@@ -147,12 +147,12 @@ export function DangerZone({ onSuccess }: DangerZoneProps) {
 
   return (
     <SettingsSectionCard
-      description="Ces actions ont des conséquences immédiates. Vérifiez soigneusement le workspace actif."
+      description="Ces actions ont des conséquences immédiates. Vérifiez l’espace de travail concerné avant de confirmer."
       destructive
       icon={
         <TriangleAlert aria-hidden="true" className="text-destructive size-5" />
       }
-      title="Danger Zone"
+      title="Actions sensibles"
     >
       <div className="space-y-1">
         <DangerRow
@@ -160,25 +160,25 @@ export function DangerZone({ onSuccess }: DangerZoneProps) {
           description={
             workspace.activeWorkspace
               ? `Retirer votre accès à « ${workspace.activeWorkspace.name} ».`
-              : "Sélectionnez d’abord un workspace."
+              : "Aucun espace de travail ouvert."
           }
           disabled={!workspace.activeWorkspaceId || isOwner}
           icon={<LogOut aria-hidden="true" className="size-4" />}
           onClick={() => {
             openAction("leave");
           }}
-          title="Quitter le workspace actif"
+          title="Quitter l’espace de travail actuel"
         />
         <Separator />
         <DangerRow
           action="Supprimer"
-          description="Révoquer l’accès et rendre les ressources du workspace inaccessibles."
+          description="Rendre ses projets et ses tâches inaccessibles à toute l’équipe."
           disabled={!workspace.activeWorkspaceId || !isOwner}
           icon={<Trash2 aria-hidden="true" className="size-4" />}
           onClick={() => {
             openAction("workspace");
           }}
-          title="Supprimer le workspace actif"
+          title="Supprimer l’espace de travail actuel"
         />
         <Separator />
         <DangerRow

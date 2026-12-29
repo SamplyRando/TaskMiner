@@ -23,6 +23,8 @@ type WorkspacePlanCardProps = {
   actionError: unknown;
   actionPending: boolean;
   canManageBilling: boolean;
+  /** Paid, not confirmed yet: no action that could charge a second time. */
+  isActivating?: boolean;
   workspaceName: string;
 };
 
@@ -79,6 +81,7 @@ export function WorkspacePlanCard({
   canManageBilling,
   data,
   error,
+  isActivating = false,
   isPending,
   onManageBilling,
   onRetry,
@@ -87,7 +90,7 @@ export function WorkspacePlanCard({
 }: WorkspacePlanCardProps) {
   if (isPending) {
     return (
-      <Card aria-busy="true" aria-label="Chargement du plan du workspace">
+      <Card aria-busy="true" aria-label="Chargement de l’abonnement">
         <CardContent className="grid gap-4 p-6 sm:grid-cols-3">
           <div className="bg-muted h-16 animate-pulse rounded-lg" />
           <div className="bg-muted h-16 animate-pulse rounded-lg" />
@@ -102,11 +105,11 @@ export function WorkspacePlanCard({
       <Card className="border-destructive/30">
         <CardContent className="flex flex-col gap-3 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-medium">Plan du workspace indisponible</p>
+            <p className="font-medium">Abonnement indisponible</p>
             <p className="text-muted-foreground mt-1 text-sm">
               {error instanceof ApiError
                 ? error.message
-                : "Impossible de charger les limites du plan."}
+                : "Impossible de charger les limites de votre offre."}
             </p>
           </div>
           <Button onClick={onRetry} type="button" variant="outline">
@@ -130,24 +133,27 @@ export function WorkspacePlanCard({
     ? formatBillingDate(data.scheduled_cancellation_at)
     : null;
   const billingPeriodMessage = scheduledCancellationDate
-    ? `Annulation prévue le ${scheduledCancellationDate}`
+    ? `Résiliation enregistrée : l’accès Pro reste ouvert jusqu’au ${scheduledCancellationDate}.`
     : renewalDate
-      ? `Prochain renouvellement le ${renewalDate}`
+      ? `Renouvellement automatique le ${renewalDate}.`
       : null;
 
   return (
     <Card>
       <CardHeader className="gap-4 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
         <div>
-          <CardTitle className="flex items-center gap-2 text-lg">
+          <CardTitle className="flex items-center gap-2 text-lg font-semibold">
             <Crown aria-hidden="true" className="text-brand size-5" />
-            Plan {isPro ? "Pro" : "Free"}
+            {isPro ? "TaskMiner Pro" : "Offre gratuite"}
           </CardTitle>
           <CardDescription className="mt-1">
-            {workspaceName} · {statusLabels[data.status]}
+            {workspaceName}
+            {isPro || data.status === "past_due" || data.status === "incomplete"
+              ? ` · ${statusLabels[data.status]}`
+              : ""}
           </CardDescription>
         </div>
-        {canManageBilling ? (
+        {isActivating ? null : canManageBilling ? (
           <Button
             disabled={!data.billing_enabled}
             isLoading={actionPending}
@@ -170,17 +176,29 @@ export function WorkspacePlanCard({
         )}
       </CardHeader>
       {isPro && billingPeriodMessage ? (
-        <p className="text-muted-foreground -mt-3 px-6 text-sm">
+        <p className="text-muted-foreground -mt-3 mb-4 px-6 text-sm">
           {billingPeriodMessage}
         </p>
       ) : null}
+      {data.status === "past_due" ? (
+        <p
+          className="border-warning-border bg-warning-subtle text-warning mx-6 -mt-1 mb-4 rounded-md border px-3 py-2 text-sm"
+          role="alert"
+        >
+          Le dernier paiement a échoué. Les limites de l’offre gratuite
+          s’appliquent jusqu’à sa régularisation.{" "}
+          {canManageBilling
+            ? "Mettez à jour votre moyen de paiement depuis « Gérer l’abonnement »."
+            : "Prévenez le propriétaire de l’espace de travail."}
+        </p>
+      ) : null}
       {!data.billing_enabled && canManageBilling ? (
-        <p className="text-muted-foreground -mt-3 px-6 text-sm">
-          La facturation en ligne est momentanément indisponible.
+        <p className="text-muted-foreground -mt-3 mb-4 px-6 text-sm">
+          Le paiement en ligne est momentanément indisponible.
         </p>
       ) : null}
       {billingError ? (
-        <p className="text-destructive -mt-3 px-6 text-sm" role="alert">
+        <p className="text-destructive -mt-3 mb-4 px-6 text-sm" role="alert">
           {billingError}
         </p>
       ) : null}
@@ -196,7 +214,7 @@ export function WorkspacePlanCard({
           used={data.usage.projects}
         />
         <UsageItem
-          label="Requêtes IA ce mois"
+          label="Requêtes IA ce mois-ci"
           limit={data.limits.ai_requests_per_month}
           used={data.usage.ai_requests_this_month}
         />

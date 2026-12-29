@@ -63,7 +63,7 @@ export function InvitationFormDialog({
         <DialogHeader>
           <DialogTitle>Inviter un membre</DialogTitle>
           <DialogDescription>
-            Envoyez une invitation valable sept jours pour ce workspace.
+            Envoyez une invitation valable sept jours pour rejoindre l’équipe.
           </DialogDescription>
         </DialogHeader>
 

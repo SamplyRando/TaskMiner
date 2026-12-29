@@ -20,6 +20,9 @@ const AIPage = lazy(async () => ({
 const HomePage = lazy(async () => ({
   default: (await import("@/pages/home-page")).HomePage,
 }));
+const ContractRequestPage = lazy(async () => ({
+  default: (await import("@/pages/contract-request-page")).ContractRequestPage,
+}));
 const ForgotPasswordPage = lazy(async () => ({
   default: (await import("@/pages/forgot-password-page")).ForgotPasswordPage,
 }));
@@ -38,6 +41,12 @@ const LegalPage = lazy(async () => ({
 const MarketingLayout = lazy(async () => ({
   default: (await import("@/layouts/marketing-layout")).MarketingLayout,
 }));
+const MembersPage = lazy(async () => ({
+  default: (await import("@/pages/members-page")).MembersPage,
+}));
+const ProjectPage = lazy(async () => ({
+  default: (await import("@/pages/project-page")).ProjectPage,
+}));
 const ProjectsPage = lazy(async () => ({
   default: (await import("@/pages/projects-page")).ProjectsPage,
 }));
@@ -52,6 +61,12 @@ const ResetPasswordPage = lazy(async () => ({
 }));
 const SettingsPage = lazy(async () => ({
   default: (await import("@/pages/settings-page")).SettingsPage,
+}));
+const StatisticsPage = lazy(async () => ({
+  default: (await import("@/pages/statistics-page")).StatisticsPage,
+}));
+const SubscriptionPage = lazy(async () => ({
+  default: (await import("@/pages/subscription-page")).SubscriptionPage,
 }));
 const TasksPage = lazy(async () => ({
   default: (await import("@/pages/tasks-page")).TasksPage,
@@ -89,6 +104,16 @@ export function AppRouter() {
           <Route element={<PrivacyPage />} path="/privacy" />
           <Route element={<LegalPage />} path="/legal" />
           <Route element={<TermsPage />} path="/terms" />
+          <Route
+            element={<ContractRequestPage key="withdrawal" kind="withdrawal" />}
+            path="/retractation"
+          />
+          <Route
+            element={
+              <ContractRequestPage key="termination" kind="termination" />
+            }
+            path="/resiliation"
+          />
           <Route element={<ForgotPasswordPage />} path="/forgot-password" />
           <Route element={<ResetPasswordPage />} path="/reset-password" />
           <Route element={<VerifyEmailPage />} path="/verify-email" />
@@ -103,6 +128,10 @@ export function AppRouter() {
               <Route element={<HomePage />} index />
               <Route element={<AIPage />} path="ai" />
               <Route element={<ProjectsPage />} path="projects" />
+              <Route element={<ProjectPage />} path="projects/:projectId" />
+              <Route element={<MembersPage />} path="members" />
+              <Route element={<StatisticsPage />} path="statistics" />
+              <Route element={<SubscriptionPage />} path="subscription" />
               <Route element={<TasksPage />} path="tasks" />
               <Route element={<SettingsPage />} path="settings" />
               <Route element={<WorkspacePage />} path="workspace" />

@@ -16,8 +16,8 @@ import type { TaskPriority } from "@/types/task";
 /*
  * Hero demonstration: one brief becomes a structured draft, reviewed by a
  * person, then executed on a board. Every element reuses the vocabulary of
- * the real product (step labels of TaskMiner AI, « Inclure la tâche »,
- * « Appliquer le plan », priority badges, board columns). The sample
+ * the real product (step labels of TaskMiner AI, « Garder la tâche »,
+ * « Créer le projet », priority badges, board columns). The sample
  * project is illustrative: no customer, metric or result is implied.
  */
 
@@ -209,17 +209,14 @@ export function HeroVisual() {
             <ul className="divide-y">
               {draftTasks.map((task) => (
                 <li
-                  className={cn(
-                    "flex items-center gap-2.5 px-4 py-2",
-                    !task.included && "opacity-55",
-                  )}
+                  className="flex items-center gap-2.5 px-4 py-2"
                   key={task.title}
                 >
                   <MockCheck checked={task.included} />
                   <span
                     className={cn(
                       "min-w-0 flex-1 truncate text-[0.8125rem] font-medium",
-                      !task.included && "line-through",
+                      !task.included && "text-muted-foreground line-through",
                     )}
                   >
                     {task.title}
@@ -246,7 +243,7 @@ export function HeroVisual() {
                   Ignorer le brouillon
                 </span>
                 <span className="bg-brand text-brand-foreground inline-flex h-7 items-center rounded-md px-2.5 text-xs font-semibold">
-                  Appliquer le plan
+                  Créer le projet
                 </span>
               </span>
             </div>

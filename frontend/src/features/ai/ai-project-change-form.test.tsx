@@ -3,19 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { AIProjectChangeForm } from "@/features/ai/ai-project-change-form";
-import { projectFixture, workspaceFixture } from "@/test/resource-fixtures";
+import { projectFixture } from "@/test/resource-fixtures";
 
 const props = {
   error: null,
-  initialValues: { workspaceId: "", projectId: "", instruction: "" },
+  initialValues: { projectId: "", instruction: "" },
   isPending: false,
   isProjectsError: false,
   isProjectsPending: false,
-  isWorkspacesPending: false,
   onSubmit: vi.fn(() => Promise.resolve()),
-  onWorkspaceChange: vi.fn(),
   projects: [projectFixture],
-  workspaces: [workspaceFixture],
 };
 
 describe("AIProjectChangeForm", () => {
@@ -36,7 +33,7 @@ describe("AIProjectChangeForm", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("requires a workspace, an existing project and a meaningful instruction", async () => {
+  it("requires an existing project and a meaningful instruction", async () => {
     const user = userEvent.setup();
     render(<AIProjectChangeForm {...props} />);
     const submit = screen.getByRole("button", {
@@ -44,10 +41,6 @@ describe("AIProjectChangeForm", () => {
     });
 
     expect(submit).toBeDisabled();
-    await user.selectOptions(
-      screen.getByLabelText("Workspace"),
-      workspaceFixture.id,
-    );
     await user.selectOptions(
       screen.getByLabelText("Projet"),
       projectFixture.id,
@@ -68,7 +61,6 @@ describe("AIProjectChangeForm", () => {
       <AIProjectChangeForm
         {...props}
         initialValues={{
-          workspaceId: workspaceFixture.id,
           projectId: projectFixture.id,
           instruction: "Décale toutes les tâches API d’une semaine.",
         }}
@@ -83,20 +75,19 @@ describe("AIProjectChangeForm", () => {
     expect(submit).toHaveAttribute("aria-busy", "true");
   });
 
-  it("disables analysis when the selected workspace quota is exhausted", () => {
+  it("disables analysis when the monthly quota is exhausted", () => {
     render(
       <AIProjectChangeForm
         {...props}
         initialValues={{
-          workspaceId: workspaceFixture.id,
           projectId: projectFixture.id,
           instruction: "Décale toutes les tâches API d’une semaine.",
         }}
-        quotaReachedWorkspaceId={workspaceFixture.id}
+        isQuotaReached
       />,
     );
 
-    expect(screen.getByText(/quota mensuel TaskMiner AI/)).toBeInTheDocument();
+    expect(screen.getByText(/requêtes IA du mois/)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Analyser les modifications" }),
     ).toBeDisabled();

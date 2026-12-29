@@ -10,7 +10,7 @@ export function TaskKanbanSkeleton() {
     >
       {TASK_STATUSES.map((status) => (
         <div
-          className="bg-muted/45 min-h-[32rem] w-80 min-w-80 rounded-2xl border p-3"
+          className="bg-surface-sunken rounded-card min-h-64 min-w-72 flex-1 border p-3"
           key={status}
         >
           <div className="mb-4 flex items-center justify-between">
@@ -18,8 +18,8 @@ export function TaskKanbanSkeleton() {
             <Skeleton className="size-6 rounded-full" />
           </div>
           <div className="space-y-3">
-            <Skeleton className="h-36 w-full rounded-xl" />
-            <Skeleton className="h-36 w-full rounded-xl" />
+            <Skeleton className="rounded-card h-36 w-full" />
+            <Skeleton className="rounded-card h-36 w-full" />
           </div>
         </div>
       ))}

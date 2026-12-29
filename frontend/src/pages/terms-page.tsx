@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 import {
   LegalPlaceholder,
   LegalSection,
@@ -10,14 +12,15 @@ export function TermsPage() {
       description="Ces conditions encadrent l’accès au service TaskMiner, son utilisation et les abonnements proposés."
       eyebrow="Règles du service"
       title="Conditions d’utilisation"
-      updatedAt="12 septembre 2026"
+      updatedAt="29 décembre 2026"
     >
       <LegalSection title="1. Objet du service">
         <p>
           TaskMiner est un service en ligne de gestion de projets et de tâches.
-          Il propose notamment des workspaces collaboratifs, des projets, des
-          tâches, des invitations, des pièces jointes et des fonctions
-          d’assistance par intelligence artificielle.
+          Il propose notamment des espaces de travail collaboratifs (désignés
+          ci-dessous par « workspaces »), des projets, des tâches, des
+          invitations, des pièces jointes et des fonctions d’assistance par
+          intelligence artificielle.
         </p>
         <p>
           Les présentes conditions définissent les règles applicables à l’accès
@@ -160,7 +163,10 @@ export function TermsPage() {
         </LegalPlaceholder>
       </LegalSection>
 
-      <LegalSection title="10. Droit de rétractation des consommateurs">
+      <LegalSection
+        id="retractation"
+        title="10. Droit de rétractation des consommateurs"
+      >
         <p>
           Pour les consommateurs uniquement, un contrat de service conclu à
           distance bénéficie en principe d’un délai légal de rétractation de 14
@@ -194,8 +200,21 @@ export function TermsPage() {
           rétractation.
         </p>
         <p>
-          Le consommateur peut notifier sa décision de se rétracter au moyen
-          d’une déclaration dénuée d’ambiguïté envoyée à{" "}
+          Le consommateur peut se rétracter en ligne pendant toute la durée du
+          délai :{" "}
+          <Link
+            className="text-primary font-medium underline underline-offset-4"
+            to="/retractation"
+          >
+            renoncer au contrat ici
+          </Link>
+          . Aucune connexion n’est nécessaire. Un accusé de réception reprenant
+          le contenu, la date et l’heure de sa déclaration lui est envoyé par
+          e-mail. L’accès Pro prend alors fin.
+        </p>
+        <p>
+          Il peut aussi notifier sa décision au moyen d’une déclaration dénuée
+          d’ambiguïté envoyée à{" "}
           <a
             className="text-primary font-medium underline underline-offset-4"
             href="mailto:hello@taskminer.app?subject=TaskMiner%20-%20R%C3%A9tractation"
@@ -209,7 +228,9 @@ export function TermsPage() {
           Avant l’ouverture du paiement de l’offre Pro, TaskMiner recueille une
           demande expresse lorsque l’utilisateur souhaite que l’exécution du
           service commence immédiatement, avant la fin du délai de rétractation
-          de 14 jours.
+          de 14 jours. La confirmation du contrat, envoyée par e-mail après le
+          paiement, rappelle cette demande et indique la date limite de
+          rétractation.
         </p>
       </LegalSection>
 
@@ -265,12 +286,30 @@ export function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="12. Résiliation de l’abonnement">
+      <LegalSection id="resiliation" title="12. Résiliation de l’abonnement">
         <p>
-          Le propriétaire du workspace peut résilier l’abonnement en ligne
-          depuis son espace client TaskMiner. Dans la section du plan du
-          workspace, l’action « Gérer l’abonnement » ouvre le Stripe Customer
-          Portal, où l’annulation peut être demandée puis confirmée.
+          La résiliation met fin au renouvellement. Elle est ouverte à tout
+          moment, sans remboursement du mois en cours. Elle se distingue de la
+          rétractation, réservée aux consommateurs pendant les 14 jours qui
+          suivent la souscription, qui met fin au contrat immédiatement et ouvre
+          droit à un remboursement.
+        </p>
+        <p>
+          L’abonné peut{" "}
+          <Link
+            className="text-primary font-medium underline underline-offset-4"
+            to="/resiliation"
+          >
+            résilier son contrat en ligne
+          </Link>
+          , sans se connecter, et reçoit une confirmation par e-mail indiquant
+          la date de fin.
+        </p>
+        <p>
+          Le propriétaire du workspace peut aussi résilier l’abonnement depuis
+          son espace client TaskMiner. Dans la section du plan du workspace,
+          l’action « Gérer l’abonnement » ouvre le Stripe Customer Portal, où
+          l’annulation peut être demandée puis confirmée.
         </p>
         <p>
           Sauf obligation légale contraire, la résiliation prend effet à la fin

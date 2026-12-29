@@ -85,7 +85,7 @@ const useProjectColumns = () =>
       {
         accessorKey: "workspace_name",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Workspace" />
+          <DataTableColumnHeader column={column} title="Espace" />
         ),
         cell: ({ row }) => (
           <span className="text-muted-foreground">
@@ -153,7 +153,7 @@ const useProjectColumns = () =>
             <Link
               aria-label={`Ouvrir le projet ${row.original.name}`}
               className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
-              to="/app/projects"
+              to={`/app/projects/${row.original.id}`}
             >
               Ouvrir
               <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -167,7 +167,7 @@ const useProjectColumns = () =>
 
 const serverHeaders = [
   "Nom",
-  "Workspace",
+  "Espace",
   "Tâches",
   "Progression",
   "Statut",
@@ -343,7 +343,7 @@ export const RecentProjects = memo(function RecentProjects({
       <CardHeader>
         <CardTitle className="text-base">Projets récents</CardTitle>
         <CardDescription>
-          Recherche, tri et pagination calculés côté serveur.
+          Avancement des projets de cet espace de travail.
         </CardDescription>
       </CardHeader>
       <CardContent className="px-0 pb-2">
@@ -385,7 +385,7 @@ export const RecentProjects = memo(function RecentProjects({
               progress: "Progression",
               status: "Statut",
               task_count: "Tâches",
-              workspace_name: "Workspace",
+              workspace_name: "Espace",
             }}
             searchLabel="Rechercher un projet récent"
             searchPlaceholder="Rechercher un projet…"

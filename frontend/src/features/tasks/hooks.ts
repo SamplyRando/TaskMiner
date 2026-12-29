@@ -10,6 +10,7 @@ import {
   createTask,
   deleteTask,
   duplicateTask,
+  getTask,
   listAllTasks,
   listTasks,
   unassignTask,
@@ -30,7 +31,15 @@ export const taskKeys = {
   list: (params: TaskListParams) => [...taskKeys.lists(), params] as const,
   kanban: (params: TaskKanbanParams) =>
     [...taskKeys.lists(), "kanban", params] as const,
+  detail: (taskId: string) => [...taskKeys.all, "detail", taskId] as const,
 };
+
+export const useTask = (taskId: string | null) =>
+  useQuery({
+    enabled: taskId !== null,
+    queryKey: taskKeys.detail(taskId ?? ""),
+    queryFn: () => getTask(taskId ?? ""),
+  });
 
 export const useTasks = (params: TaskListParams, enabled = true) =>
   useQuery({
@@ -40,6 +49,7 @@ export const useTasks = (params: TaskListParams, enabled = true) =>
     placeholderData: keepPreviousData,
   });
 
+/** Every task matching the filters, for views that show them all at once. */
 export const useKanbanTasks = (params: TaskKanbanParams, enabled = true) =>
   useQuery({
     enabled,
@@ -62,6 +72,7 @@ export const useCreateTask = () => {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
     },
@@ -85,6 +96,16 @@ const restoreTaskQueries = (
   snapshot.forEach(([queryKey, data]) => {
     queryClient.setQueryData(queryKey, data);
   });
+};
+
+const getOptimisticFields = (data: TaskUpdate): Partial<Task> => {
+  const fields: Partial<Task> = {};
+  if (data.title !== undefined) fields.title = data.title;
+  if (data.description !== undefined) fields.description = data.description;
+  if (data.status !== undefined) fields.status = data.status;
+  if (data.priority !== undefined) fields.priority = data.priority;
+  if (data.due_date !== undefined) fields.due_date = data.due_date;
+  return fields;
 };
 
 const optimisticallyUpdateTask = (
@@ -117,17 +138,40 @@ export const useUpdateTask = () => {
       const previous = queryClient.getQueriesData<PaginatedResponse<Task>>({
         queryKey: taskKeys.lists(),
       });
-      optimisticallyUpdateTask(queryClient, taskId, data);
-      return { previous };
+      // Dependencies, milestones and sub-tasks need server data to be shown:
+      // only plain fields are applied ahead of the response.
+      optimisticallyUpdateTask(queryClient, taskId, getOptimisticFields(data));
+      const detailKey = taskKeys.detail(taskId);
+      await queryClient.cancelQueries({ queryKey: detailKey });
+      const previousTask = queryClient.getQueryData<Task>(detailKey);
+      if (previousTask) {
+        queryClient.setQueryData<Task>(detailKey, {
+          ...previousTask,
+          ...getOptimisticFields(data),
+          ...(data.subtasks
+            ? {
+                subtasks: data.subtasks.map((subtask, index) => ({
+                  ...subtask,
+                  id: previousTask.subtasks?.[index]?.id ?? String(index),
+                })),
+              }
+            : {}),
+        });
+      }
+      return { previous, previousTask };
     },
-    onError: (_error, _variables, context) => {
+    onError: (_error, { taskId }, context) => {
       if (context?.previous) {
         restoreTaskQueries(queryClient, context.previous);
+      }
+      if (context?.previousTask) {
+        queryClient.setQueryData(taskKeys.detail(taskId), context.previousTask);
       }
     },
     onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
     },
@@ -165,6 +209,7 @@ export const useDeleteTask = () => {
     onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
     },
@@ -178,6 +223,7 @@ export const useDuplicateTask = () => {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
     },
@@ -215,6 +261,7 @@ export const useAssignTask = () => {
     onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
     },

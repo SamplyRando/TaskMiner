@@ -1,10 +1,7 @@
-import { Check, Pencil, X } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ApiError } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   getTaskStatusLabelFromTask,
@@ -26,131 +23,6 @@ const getInlineErrorMessage = (error: unknown): string =>
   error instanceof ApiError
     ? error.message
     : "La modification n’a pas pu être enregistrée.";
-
-type InlineTitleProps = {
-  canManage: boolean;
-  onUpdate: InlineUpdate;
-  task: Task;
-};
-
-export function InlineTaskTitle({
-  canManage,
-  onUpdate,
-  task,
-}: InlineTitleProps) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(task.title);
-  const [isPending, setIsPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const cancel = () => {
-    setValue(task.title);
-    setError(null);
-    setEditing(false);
-  };
-
-  const save = async () => {
-    const title = value.trim();
-    if (!title) {
-      setError("Le titre est obligatoire.");
-      return;
-    }
-    if (title === task.title) {
-      cancel();
-      return;
-    }
-    setError(null);
-    setIsPending(true);
-    try {
-      await onUpdate(task, { title });
-      setEditing(false);
-    } catch (caught) {
-      setError(getInlineErrorMessage(caught));
-    } finally {
-      setIsPending(false);
-    }
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      void save();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      cancel();
-    }
-  };
-
-  return (
-    <div className="max-w-xs space-y-1">
-      {canManage && editing ? (
-        <div className="flex items-center gap-1">
-          <Input
-            aria-label="Titre de la tâche"
-            autoFocus
-            disabled={isPending}
-            maxLength={255}
-            onChange={(event) => {
-              setValue(event.target.value);
-            }}
-            onKeyDown={handleKeyDown}
-            value={value}
-          />
-          <Button
-            aria-label="Enregistrer le titre"
-            disabled={isPending || !value.trim()}
-            onClick={() => void save()}
-            size="icon"
-            type="button"
-            variant="ghost"
-          >
-            <Check aria-hidden="true" className="size-4" />
-          </Button>
-          <Button
-            aria-label="Annuler la modification du titre"
-            disabled={isPending}
-            onClick={cancel}
-            size="icon"
-            type="button"
-            variant="ghost"
-          >
-            <X aria-hidden="true" className="size-4" />
-          </Button>
-        </div>
-      ) : canManage ? (
-        <button
-          aria-label={`Modifier le titre de ${task.title}`}
-          className="group/title flex max-w-full items-center gap-1 text-left font-medium"
-          onClick={() => {
-            setError(null);
-            setValue(task.title);
-            setEditing(true);
-          }}
-          title="Modifier le titre"
-          type="button"
-        >
-          <span className="truncate">{task.title}</span>
-          <Pencil
-            aria-hidden="true"
-            className="text-muted-foreground size-3.5 shrink-0 opacity-60 group-hover/title:opacity-100"
-          />
-        </button>
-      ) : (
-        <p className="font-medium">{task.title}</p>
-      )}
-      {task.description ? (
-        <p className="text-muted-foreground line-clamp-1 text-sm">
-          {task.description}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="text-destructive text-xs" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 // Inline status / priority stay native <select>s: only the frame changes. The
 // tone dot makes the value scannable; the border appears on hover and focus.
@@ -237,6 +109,11 @@ export function InlineTaskStatus({
           onChange={(event) => void update(event.target.value)}
           value={task.status}
         >
+          {statuses.some((status) => status.key === task.status) ? null : (
+            <option value={task.status}>
+              {getTaskStatusLabelFromTask(task)}
+            </option>
+          )}
           {statuses.map((status) => (
             <option key={status.key} value={status.key}>
               {status.label}
@@ -286,7 +163,7 @@ export function InlineTaskPriority({
   };
 
   return (
-    <div className="min-w-28 space-y-1">
+    <div className="min-w-34 space-y-1">
       <InlineSelectFrame tone={taskPriorityTones[task.priority]}>
         <Select
           aria-label={`Priorité de ${task.title}`}

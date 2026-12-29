@@ -9,12 +9,15 @@ from app.api.deps import (
 )
 from app.models.workspace import Workspace
 from app.schemas.workspace import (
+    DefaultWorkspaceRead,
+    DefaultWorkspaceRequest,
     RecoverableWorkspaceRead,
     WorkspaceCreate,
     WorkspaceRead,
     WorkspaceUpdate,
 )
 from app.schemas.subscription import WorkspaceSubscriptionRead
+from app.services.product_event import record_product_event
 from app.services.subscription import (
     PlanLimitExceededError,
     WorkspaceSubscriptionAttachedError,
@@ -32,12 +35,34 @@ def create_workspace(
     service: WorkspaceServiceDep,
 ) -> Workspace:
     try:
-        return service.create_workspace(current_user, data)
+        workspace = service.create_workspace(current_user, data)
     except PlanLimitExceededError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=exc.as_detail(),
         ) from exc
+    record_product_event(
+        "workspace_created",
+        user_id=current_user.id,
+        dedupe_key=str(workspace.id),
+    )
+    return workspace
+
+
+@router.post("/ensure-default", response_model=DefaultWorkspaceRead)
+def ensure_default_workspace(
+    data: DefaultWorkspaceRequest,
+    current_user: CurrentUserDep,
+    service: WorkspaceServiceDep,
+) -> DefaultWorkspaceRead:
+    result = service.ensure_default_workspace(current_user, force=data.force)
+    if result.status == "created" and result.workspace is not None:
+        record_product_event(
+            "workspace_created",
+            user_id=current_user.id,
+            dedupe_key=str(result.workspace.id),
+        )
+    return result
 
 
 @router.get(

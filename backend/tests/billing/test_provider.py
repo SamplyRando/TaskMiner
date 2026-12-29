@@ -108,6 +108,10 @@ def test_checkout_uses_backend_price_workspace_metadata_and_known_customer(
     assert params["line_items"] == [{"price": "price_test_pro", "quantity": 1}]
     assert params["customer"] == "cus_existing"
     assert "customer_email" not in params
+    # The payment page itself states the obligation to pay, in French.
+    assert params["locale"] == "fr"
+    notice = params["custom_text"]["submit"]["message"]
+    assert "Commande avec obligation de paiement : 12,00 €" in notice
     assert params["metadata"] == {"workspace_id": str(workspace_id)}
     assert params["subscription_data"] == {
         "metadata": {"workspace_id": str(workspace_id)}
@@ -392,3 +396,72 @@ def test_invalid_webhook_signature_is_rejected() -> None:
 
     with pytest.raises(BillingSignatureError):
         provider.parse_webhook(b"{}", "t=1,v1=invalid")
+
+
+@pytest.mark.parametrize(
+    ("status", "immediately", "expected"),
+    [
+        ("active", True, ["retrieve", "cancel"]),
+        ("active", False, ["retrieve", "update"]),
+        # Already over in Stripe: nothing to change, and no error.
+        ("canceled", True, ["retrieve"]),
+    ],
+)
+def test_ending_a_subscription_now_or_at_the_end_of_the_period(
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    immediately: bool,
+    expected: list[str],
+) -> None:
+    provider = configured_provider()
+    calls: list[str] = []
+
+    def answer(name: str) -> Any:
+        def call(subscription_id: str, params: object = None) -> object:
+            assert subscription_id == "sub_test"
+            calls.append(name)
+            if name == "update":
+                assert params == {"cancel_at_period_end": True}
+            return stripe.Subscription.construct_from(
+                {
+                    "id": "sub_test",
+                    "customer": "cus_test",
+                    "status": status,
+                    "metadata": {"workspace_id": str(uuid4())},
+                    "cancel_at_period_end": name == "update",
+                    "items": {
+                        "data": [
+                            {
+                                "price": {"id": "price_test_pro"},
+                                "current_period_start": 1_800_000_000,
+                                "current_period_end": 1_802_592_000,
+                            }
+                        ]
+                    },
+                },
+                "stripe-test-secret",
+            )
+
+        return call
+
+    for name in ("retrieve", "cancel", "update"):
+        monkeypatch.setattr(provider._client.v1.subscriptions, name, answer(name))
+
+    state = provider.end_subscription("sub_test", immediately=immediately)
+
+    assert calls == expected
+    assert (state is None) is (status == "canceled")
+
+
+def test_a_stripe_outage_while_ending_is_a_provider_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = configured_provider()
+
+    def fail(*_: object) -> object:
+        raise stripe.APIConnectionError("private detail")
+
+    monkeypatch.setattr(provider._client.v1.subscriptions, "retrieve", fail)
+
+    with pytest.raises(BillingProviderError):
+        provider.end_subscription("sub_test", immediately=True)

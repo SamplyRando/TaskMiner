@@ -12,6 +12,7 @@ from app.services.task import (
     TaskNotFoundError,
     TaskProjectNotFoundError,
     TaskStatusInvalidError,
+    TaskStructureError,
 )
 
 
@@ -55,6 +56,11 @@ def create_task(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Status does not belong to this project.",
+        ) from exc
+    except TaskStructureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.as_detail(),
         ) from exc
 
 
@@ -135,6 +141,11 @@ def update_task(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Status does not belong to this project.",
+        ) from exc
+    except TaskStructureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.as_detail(),
         ) from exc
 
 

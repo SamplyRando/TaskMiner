@@ -79,9 +79,9 @@ const steps: Step[] = [
           </span>
           <MockPriority priority="high" />
         </li>
-        <li className="bg-surface flex items-center gap-2 rounded-md border px-2 py-1.5 opacity-60">
+        <li className="bg-surface flex items-center gap-2 rounded-md border px-2 py-1.5">
           <MockCheck checked={false} small />
-          <span className="min-w-0 flex-1 truncate text-[0.75rem] font-medium line-through">
+          <span className="text-muted-foreground min-w-0 flex-1 truncate text-[0.75rem] font-medium line-through">
             Refaire le blog
           </span>
           <MockPriority priority="low" />
@@ -97,7 +97,7 @@ const steps: Step[] = [
     visual: (
       <div className="space-y-2">
         <span className="bg-brand text-brand-foreground inline-flex h-7 items-center rounded-md px-2.5 text-[0.75rem] font-semibold">
-          Appliquer le plan
+          Créer le projet
         </span>
         <p className="text-success flex items-center gap-1.5 text-[0.75rem] font-medium">
           <Check aria-hidden="true" className="size-3.5" strokeWidth={2.5} />

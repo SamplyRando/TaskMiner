@@ -6,36 +6,27 @@ import {
 
 import { EmptyState } from "@/components/empty-state";
 import { TaskKanbanCard } from "@/features/tasks/kanban/task-kanban-card";
+import type { TaskActionHandlers } from "@/features/tasks/task-actions-menu";
 import { getTaskStatusTone } from "@/features/tasks/task-presentation";
 import { toneDotClasses } from "@/lib/tones";
 import { cn } from "@/lib/utils";
-import type { Project, ProjectTaskStatus } from "@/types/project";
+import type { ProjectTaskStatus } from "@/types/project";
 import type { Task } from "@/types/task";
 
 type TaskKanbanColumnProps = {
-  canDrag: boolean;
+  canManage: boolean;
   currentUserId: string;
-  onAssign: (task: Task) => void;
-  onDelete: (task: Task) => void;
-  onDuplicate?: (task: Task) => void;
-  onEdit: (task: Task) => void;
-  onOpenAttachments: (task: Task) => void;
-  onOpenComments: (task: Task) => void;
-  projectsById: Map<string, Project>;
+  handlers: TaskActionHandlers;
+  showProject?: boolean;
   status: ProjectTaskStatus;
   tasks: Task[];
 };
 
 export function TaskKanbanColumn({
-  canDrag,
+  canManage,
   currentUserId,
-  onAssign,
-  onDelete,
-  onDuplicate,
-  onEdit,
-  onOpenAttachments,
-  onOpenComments,
-  projectsById,
+  handlers,
+  showProject = true,
   status,
   tasks,
 }: TaskKanbanColumnProps) {
@@ -49,7 +40,7 @@ export function TaskKanbanColumn({
       ref={setNodeRef}
       aria-label={`${status.label}, ${String(tasks.length)} tâche${tasks.length > 1 ? "s" : ""}`}
       className={cn(
-        "bg-surface-sunken rounded-card flex min-h-[32rem] w-full min-w-0 flex-col border p-2 transition-colors duration-150 sm:w-76 sm:min-w-76",
+        "bg-surface-sunken rounded-card flex min-h-64 w-full min-w-0 flex-col border p-2 transition-colors duration-150 sm:w-72 sm:min-w-72 sm:flex-1",
         isOver && "border-primary/40 bg-primary-subtle",
       )}
     >
@@ -78,23 +69,22 @@ export function TaskKanbanColumn({
         <div className="flex min-h-24 flex-1 flex-col gap-2">
           {tasks.length === 0 ? (
             <EmptyState
-              description="Glissez une tâche ici pour changer son statut."
+              description={
+                canManage
+                  ? "Glissez une tâche ici pour changer son statut."
+                  : "Aucune tâche n’a ce statut."
+              }
               title="Aucune tâche"
               variant="compact"
             />
           ) : (
             tasks.map((task) => (
               <TaskKanbanCard
-                canDrag={canDrag}
+                canManage={canManage}
                 currentUserId={currentUserId}
+                handlers={handlers}
                 key={task.id}
-                onAssign={onAssign}
-                onDelete={onDelete}
-                {...(onDuplicate ? { onDuplicate } : {})}
-                onEdit={onEdit}
-                onOpenAttachments={onOpenAttachments}
-                onOpenComments={onOpenComments}
-                project={projectsById.get(task.project_id)}
+                showProject={showProject}
                 task={task}
               />
             ))

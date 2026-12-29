@@ -104,6 +104,18 @@ class BillingProvider(Protocol):
         """Verify and normalize a provider webhook without leaking raw data."""
         ...
 
+    def end_subscription(
+        self,
+        subscription_id: str,
+        *,
+        immediately: bool,
+    ) -> BillingSubscriptionState | None:
+        """Stop a subscription now, or at the end of the paid period.
+
+        Returns None when the provider no longer knows an active subscription.
+        """
+        ...
+
     def retrieve_subscription(
         self,
         subscription_id: str,

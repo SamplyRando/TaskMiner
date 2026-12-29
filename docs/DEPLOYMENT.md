@@ -172,8 +172,9 @@ ne doit jamais être dupliquée dans une variable `VITE_*` ni dans Vercel.
 Le quota IA suit le plan actif du workspace (Free : 25, Pro : 500) et le mois
 calendaire UTC. `TASKMINER_AI_MONTHLY_REQUEST_LIMIT` est uniquement un plafond
 d'urgence optionnel : s'il est défini, la plus petite valeur entre le quota du
-plan et ce plafond est utilisée. Une requête qui atteint réellement le provider
-consomme une unité, même si le provider échoue. Le rate limit est appliqué par
+plan et ce plafond est utilisée. Une génération réussie consomme une unité ;
+un échec du provider n'en consomme pas, mais les échecs répétés d'un même compte
+sont plafonnés. Le rate limit est appliqué par
 utilisateur et workspace
 dans une fenêtre glissante, avec PostgreSQL comme source de vérité
 multi-instance. Le coût est estimé côté backend à partir des tokens réellement
@@ -313,6 +314,63 @@ python -m app.commands.send_due_reminders
 Le scan est idempotent et peut être relancé : la base déduplique chaque rappel
 par destinataire, entité, échéance et délai configuré. Aucun endpoint public ni
 secret supplémentaire n’est nécessaire.
+
+### Contrats, rétractations et résiliations
+
+Une demande est toujours enregistrée, même si Stripe ou l'e-mail est indisponible.
+Pour relancer ce qui n'est pas passé, planifier toutes les heures :
+
+```bash
+python -m app.commands.process_contract_requests
+```
+
+`TASKMINER_BILLING_CONTACT_EMAIL` (par défaut `hello@taskminer.app`) reçoit chaque
+demande avec le montant à rembourser. Le remboursement se fait à la main dans Stripe,
+sous 14 jours. Cette boîte doit recevoir du courrier : au 29 décembre 2026,
+`taskminer.app` n'a aucun enregistrement MX.
+
+### Mesure du parcours
+
+Les étapes Visiteur → Inscription → Génération → Projet → Usage → Pro sont
+enregistrées dans la base TaskMiner, sans outil tiers. Depuis le service backend :
+
+```bash
+python -m app.commands.product_funnel --days 30
+```
+
+La colonne « Événements » compte les actions, « Comptes » les utilisateurs
+distincts. Les visites sont anonymes : elles n'ont pas de compte. Pour supprimer les
+mesures de plus de 13 mois, ajouter `--purge-older-than-days 390` (à planifier une
+fois par mois dans un service Cron).
+
+### Mise en production de la refonte (migrations `a9b4d7e2c5f3` et `b7e1c4a9d2f6`)
+
+1. Créer une branche ou une sauvegarde Neon avant de commencer.
+2. Déployer le backend. `alembic upgrade head` s'exécute en pre-deploy.
+3. Vérifier `/health`, puis déployer le frontend. L'inverse casserait l'accueil, qui
+   dépend de nouvelles routes. L'ancien frontend fonctionne avec le nouveau backend.
+4. Créer le service Cron des contrats décrit plus haut.
+
+Retour arrière, sans perte de données :
+
+```bash
+git checkout -b rollback/ux-rework 44f538f
+git checkout feat/ux-rework -- \
+  backend/alembic/versions/a9b4d7e2c5f3_add_project_structure_and_product_events.py \
+  backend/alembic/versions/b7e1c4a9d2f6_add_subscription_contracts.py
+git commit -m "chore: roll back the UX rework, keep the migration files"
+```
+
+Déployer cette branche, frontend puis backend. Les deux fichiers de migration doivent
+rester présents : sans eux, `alembic upgrade head` ne reconnaît pas la révision de la base et
+le pre-deploy échoue. Pour la même raison, le bouton de retour arrière de Railway ne
+convient pas ici. L'ancien code a été vérifié sur le nouveau schéma.
+
+Ne lancer `alembic downgrade f8c2d4a6b9e1` (depuis le nouveau code) qu'en dernier
+recours, après sauvegarde : cette commande supprime les jalons, dépendances,
+sous-tâches, estimations, mesures, ainsi que les preuves de contrat, de rétractation et
+de résiliation enregistrés depuis. Exporter d'abord `subscription_contracts` et
+`contract_requests`.
 
 ## 5. URLs de production
 

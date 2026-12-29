@@ -13,6 +13,7 @@ import {
   profileSchema,
   type ProfileFormValues,
 } from "@/features/settings/schemas";
+import { invitationRoleLabels } from "@/features/invitations/presentation";
 import { SettingsSectionCard } from "@/features/settings/settings-section-card";
 import { useUpdateSettingsProfile } from "@/features/settings/hooks";
 import type { SettingsProfile } from "@/types/settings";
@@ -81,7 +82,9 @@ export function ProfilePanel({ profile, onSuccess }: ProfilePanelProps) {
           )}
           <Badge variant="secondary">
             <ShieldCheck aria-hidden="true" className="mr-1 size-3" />
-            {profile.primary_role ?? "Utilisateur"}
+            {profile.primary_role
+              ? invitationRoleLabels[profile.primary_role]
+              : "Utilisateur"}
           </Badge>
           <p className="text-muted-foreground text-xs">
             Utilisez une image hébergée via une URL HTTPS.

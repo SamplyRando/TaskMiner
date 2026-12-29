@@ -33,8 +33,8 @@ export function AIGenerationStatus({ mode }: AIGenerationStatusProps) {
     ).matches;
     if (reduceMotion) return;
     const interval = window.setInterval(() => {
-      setActiveStage((current) => (current + 1) % modeStages.length);
-    }, 1_800);
+      setActiveStage((current) => Math.min(current + 1, modeStages.length - 1));
+    }, 3_000);
     return () => {
       window.clearInterval(interval);
     };
@@ -55,7 +55,9 @@ export function AIGenerationStatus({ mode }: AIGenerationStatusProps) {
               className="text-brand size-4 animate-spin motion-reduce:animate-none"
             />
             <h2 className="font-semibold" id={`ai-${mode}-generation-title`}>
-              TaskMiner AI prépare votre brouillon
+              {mode === "plan"
+                ? "Votre plan de travail se prépare"
+                : "Les modifications se préparent"}
             </h2>
           </div>
           <p aria-live="polite" className="text-brand mt-2 text-sm font-medium">
@@ -88,8 +90,8 @@ export function AIGenerationStatus({ mode }: AIGenerationStatusProps) {
             ))}
           </ol>
           <p className="text-muted-foreground mt-5 text-xs">
-            Le temps de réponse dépend de la complexité du brief. Aucune donnée
-            n’est enregistrée pendant cette étape.
+            La durée dépend de la longueur de votre demande. Rien n’est créé
+            dans vos projets avant votre validation.
           </p>
         </div>
       </CardContent>

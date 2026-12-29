@@ -163,13 +163,13 @@ export const DashboardCharts = memo(function DashboardCharts({
           color={chartColors.amber}
           description="Volume quotidien des tâches restant à traiter."
           items={trends.backlog}
-          title="Évolution du backlog"
+          title="Évolution des tâches ouvertes"
         />
         <TrendChart
           color={chartColors.cobalt}
           description="Nouveaux espaces de travail par jour."
           items={trends.workspace_creations}
-          title="Workspaces créés"
+          title="Espaces de travail créés"
         />
       </div>
 

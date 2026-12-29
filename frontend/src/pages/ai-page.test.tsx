@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
@@ -9,8 +9,6 @@ import {
   applyProjectPlan,
   generateProjectChangePlan,
   generateProjectPlan,
-  getAICapabilities,
-  getAIWorkspaceUsage,
 } from "@/api/ai";
 import { listProjects } from "@/api/projects";
 import { getWorkspaceSubscription } from "@/api/subscription";
@@ -20,14 +18,13 @@ import {
 } from "@/api/workspace";
 import { getWorkspacePermissions } from "@/api/workspace-permissions";
 import { AIPage } from "@/pages/ai-page";
+import { useAIDraftStore } from "@/store/ai-draft-store";
 import { useWorkspaceStore } from "@/store/workspace-store";
 import {
   aiApplyFixture,
   aiChangeApplyFixture,
   aiChangePlanFixture,
   aiPlanFixture,
-  aiSevenTaskPlanFixture,
-  aiUsageFixture,
 } from "@/test/ai-fixtures";
 import { renderWithQuery } from "@/test/query-wrapper";
 import { freeSubscriptionFixture } from "@/test/subscription-fixtures";
@@ -40,6 +37,7 @@ vi.mock("@/api/ai", () => ({
   generateProjectPlan: vi.fn(),
   getAICapabilities: vi.fn(),
   getAIWorkspaceUsage: vi.fn(),
+  scheduleProjectPlan: vi.fn(),
 }));
 vi.mock("@/api/projects", () => ({
   createProject: vi.fn(),
@@ -60,8 +58,6 @@ vi.mock("@/api/workspace-permissions", () => ({
 }));
 
 const mockedGenerate = vi.mocked(generateProjectPlan);
-const mockedCapabilities = vi.mocked(getAICapabilities);
-const mockedUsage = vi.mocked(getAIWorkspaceUsage);
 const mockedPermissions = vi.mocked(getWorkspacePermissions);
 const mockedApply = vi.mocked(applyProjectPlan);
 const mockedGenerateChanges = vi.mocked(generateProjectChangePlan);
@@ -71,11 +67,33 @@ const mockedListWorkspaces = vi.mocked(listWorkspaces);
 const mockedListAssignableMembers = vi.mocked(listAssignableWorkspaceMembers);
 const mockedSubscription = vi.mocked(getWorkspaceSubscription);
 
+const BRIEF = "Prepare the mobile application launch before September.";
+
+function CurrentPath() {
+  return <output data-testid="path">{useLocation().pathname}</output>;
+}
+
+const renderPage = (path = "/app/ai") =>
+  renderWithQuery(
+    <MemoryRouter initialEntries={[path]}>
+      <AIPage />
+      <CurrentPath />
+    </MemoryRouter>,
+  );
+
+const findBrief = () => screen.findByRole("textbox", { name: "Assistant IA" });
+
+const generate = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(await findBrief(), BRIEF);
+  await user.click(screen.getByRole("button", { name: "Générer mon projet" }));
+};
+
 describe("AIPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
     sessionStorage.clear();
+    useAIDraftStore.setState({ draft: null });
     useWorkspaceStore.setState({ activeWorkspaceId: workspaceFixture.id });
     mockedListWorkspaces.mockResolvedValue([workspaceFixture]);
     mockedListAssignableMembers.mockResolvedValue({ items: [] });
@@ -86,13 +104,6 @@ describe("AIPage", () => {
       total: 1,
     });
     mockedGenerate.mockResolvedValue(aiPlanFixture);
-    mockedCapabilities.mockResolvedValue({
-      project_editing: true,
-      project_planning: true,
-      provider: "openai",
-      provider_label: "OpenAI",
-    });
-    mockedUsage.mockResolvedValue(aiUsageFixture);
     mockedSubscription.mockResolvedValue(freeSubscriptionFixture);
     mockedPermissions.mockResolvedValue({
       role: "owner",
@@ -110,28 +121,155 @@ describe("AIPage", () => {
     mockedApplyChanges.mockResolvedValue(aiChangeApplyFixture);
   });
 
-  it("renders the AI planner route content and workspace-scoped project query", async () => {
-    renderWithQuery(<AIPage />);
+  it("only proposes the projects of the active workspace", async () => {
+    renderPage();
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "TaskMiner AI" }),
+      await screen.findByRole("heading", { level: 1, name: "Assistant IA" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("Fournisseur : OpenAI")).toBeInTheDocument();
-    expect(await screen.findByText("27 / 100 requêtes")).toBeInTheDocument();
-    expect(
-      await screen.findByText("Votre brouillon apparaîtra ici"),
-    ).toBeInTheDocument();
-    await waitFor(() => {
-      expect(mockedListProjects).toHaveBeenCalledWith({
-        limit: 100,
-        skip: 0,
-        sort: "name",
-        workspace_id: workspaceFixture.id,
-      });
+    expect(await findBrief()).toBeEnabled();
+    expect(mockedListProjects).toHaveBeenCalledWith({
+      limit: 100,
+      skip: 0,
+      sort: "name",
+      workspace_id: workspaceFixture.id,
     });
   });
 
-  it("keeps workspace usage private from non-administrative members", async () => {
+  it("stops generation and links to the offer once the quota is used", async () => {
+    mockedSubscription.mockResolvedValue({
+      ...freeSubscriptionFixture,
+      usage: {
+        ...freeSubscriptionFixture.usage,
+        ai_requests_this_month:
+          freeSubscriptionFixture.limits.ai_requests_per_month,
+      },
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText(/Vos requêtes IA du mois sont utilisées/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Générer mon projet" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("link", { name: "comparer avec l’offre Pro" }),
+    ).toHaveAttribute("href", "/app/subscription");
+    expect(mockedGenerate).not.toHaveBeenCalled();
+  });
+
+  it("explains provider failures and keeps the brief for another try", async () => {
+    const user = userEvent.setup();
+    mockedGenerate
+      .mockRejectedValueOnce(
+        new ApiError("Indisponible.", 503, { detail: "private upstream" }),
+      )
+      .mockResolvedValueOnce(aiPlanFixture);
+    renderPage();
+    await generate(user);
+
+    expect(
+      await screen.findByText(
+        "TaskMiner AI est temporairement indisponible. Réessayez dans quelques instants.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/private upstream/)).toBeNull();
+    expect(await findBrief()).toHaveValue(BRIEF);
+
+    await user.click(
+      screen.getByRole("button", { name: "Générer mon projet" }),
+    );
+    expect(
+      await screen.findByDisplayValue(aiPlanFixture.summary),
+    ).toBeInTheDocument();
+  });
+
+  it("refuses an empty brief without calling the AI", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await findBrief();
+    await user.click(
+      screen.getByRole("button", { name: "Générer mon projet" }),
+    );
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(mockedGenerate).not.toHaveBeenCalled();
+  });
+
+  it("generates an editable proposal without saving anything", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await generate(user);
+
+    expect(
+      await screen.findByDisplayValue(aiPlanFixture.summary),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Nom du projet")).toHaveValue(
+      "Prepare the mobile application launch before September",
+    );
+    expect(mockedApply).not.toHaveBeenCalled();
+    expect(mockedGenerate.mock.calls[0]?.[0]).toEqual({
+      project_id: null,
+      prompt: BRIEF,
+      start_date: null,
+      target_date: null,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      workspace_id: workspaceFixture.id,
+    });
+  });
+
+  it("replaces the form with a progress status while generating", async () => {
+    const user = userEvent.setup();
+    mockedGenerate.mockReturnValue(new Promise(() => undefined));
+    renderPage();
+    await generate(user);
+
+    expect(
+      await screen.findByText("Votre plan de travail se prépare"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Générer mon projet" }),
+    ).toBeNull();
+    expect(mockedGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates the project and opens it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await generate(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Créer le projet" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("path")).toHaveTextContent(
+        `/app/projects/${aiApplyFixture.project_id}`,
+      );
+    });
+    expect(mockedApply).toHaveBeenCalledTimes(1);
+    expect(useAIDraftStore.getState().draft).toBeNull();
+  });
+
+  it("prepares tasks for the project given in the address", async () => {
+    const user = userEvent.setup();
+    renderPage(`/app/ai?project=${projectFixture.id}`);
+    await generate(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Ajouter au projet" }),
+    );
+
+    await waitFor(() => {
+      expect(mockedApply).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedApply.mock.calls[0]?.[0]).toMatchObject({
+      project: null,
+      project_id: projectFixture.id,
+    });
+  });
+
+  it("asks members who cannot create projects to choose an existing one", async () => {
+    const user = userEvent.setup();
     mockedPermissions.mockResolvedValue({
       role: "member",
       permissions: {
@@ -143,372 +281,75 @@ describe("AIPage", () => {
         read: true,
       },
     });
-
-    renderWithQuery(<AIPage />);
-
-    await screen.findByText("Votre brouillon apparaîtra ici");
-    expect(mockedUsage).not.toHaveBeenCalled();
-    expect(screen.queryByText("Utilisation IA")).not.toBeInTheDocument();
-  });
-
-  it("disables generation when the server usage reports an exhausted quota", async () => {
-    const user = userEvent.setup();
-    mockedUsage.mockResolvedValue({
-      ...aiUsageFixture,
-      requests_remaining: 0,
-      requests_used: aiUsageFixture.request_limit,
+    renderPage();
+    const button = await screen.findByRole("button", {
+      name: "Préparer les tâches",
     });
-    mockedSubscription.mockResolvedValue({
-      ...freeSubscriptionFixture,
-      usage: {
-        ...freeSubscriptionFixture.usage,
-        ai_requests_this_month:
-          freeSubscriptionFixture.limits.ai_requests_per_month,
-      },
-    });
-    renderWithQuery(<AIPage />);
+    await user.type(await findBrief(), BRIEF);
+    await user.click(button);
 
-    await user.type(
-      await screen.findByLabelText("Brief du projet"),
-      "Prepare a complete structured launch plan.",
-    );
-
-    expect(await screen.findByText("Quota atteint")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Générer le plan" }),
-    ).toBeDisabled();
+      await screen.findByText("Choisissez le projet à compléter."),
+    ).toBeInTheDocument();
     expect(mockedGenerate).not.toHaveBeenCalled();
   });
 
-  it("renders quota and provider-unavailable generation errors safely", async () => {
+  it("discards a proposal without creating it", async () => {
     const user = userEvent.setup();
-    mockedGenerate
-      .mockRejectedValueOnce(new ApiError("AI monthly quota exceeded.", 429))
-      .mockRejectedValueOnce(
-        new ApiError(
-          "TaskMiner AI is temporarily unavailable. Please try again.",
-          503,
-        ),
-      );
-    renderWithQuery(<AIPage />);
-    const prompt = await screen.findByLabelText("Brief du projet");
-    await user.type(prompt, "Prepare a complete structured launch plan.");
-    const generateButton = screen.getByRole("button", {
-      name: "Générer le plan",
-    });
+    renderPage();
+    await generate(user);
+    await user.click(await screen.findByRole("button", { name: "Abandonner" }));
 
-    await user.click(generateButton);
-    expect(
-      await screen.findByText(/quota mensuel TaskMiner AI/),
-    ).toBeInTheDocument();
-    await user.click(generateButton);
-    expect(
-      await screen.findByText(
-        "TaskMiner AI est temporairement indisponible. Réessayez dans quelques instants.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/api key|traceback/i)).not.toBeInTheDocument();
-  });
-
-  it("generates and displays a reviewable structured draft", async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<AIPage />);
-    await user.type(
-      await screen.findByLabelText("Brief du projet"),
-      "Prepare the mobile application launch before September.",
-    );
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-
-    expect(await screen.findByText(aiPlanFixture.summary)).toBeInTheDocument();
-    expect(screen.getByText("Brouillon non enregistré")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Tout développer" }));
-    expect(screen.getByDisplayValue("Define launch scope")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("Run QA validation")).toBeInTheDocument();
-    const priorities = screen.getAllByLabelText("Priorité");
-    expect(priorities[0]).toHaveValue("high");
-    expect(priorities[1]).toHaveValue("urgent");
-    expect(screen.getByText("Scope confirmed")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Les modifications ci-dessous concernent uniquement le brouillon IA/,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Nom du projet")).toHaveValue(
-      "Prepare the mobile application launch before September",
-    );
-    expect(mockedApply).not.toHaveBeenCalled();
-    expect(mockedGenerate).toHaveBeenCalledWith(
-      {
-        project_id: null,
-        prompt: "Prepare the mobile application launch before September.",
-        target_date: null,
-        workspace_id: workspaceFixture.id,
-      },
-      expect.anything(),
-    );
-  });
-
-  it("shows an accessible loading state and prevents repeated submission", async () => {
-    const user = userEvent.setup();
-    mockedGenerate.mockReturnValue(new Promise(() => undefined));
-    renderWithQuery(<AIPage />);
-    await user.type(
-      await screen.findByLabelText("Brief du projet"),
-      "Prepare a structured customer onboarding project plan.",
-    );
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-
-    const loadingButton = screen.getByRole("button", { name: /Génération/ });
-    expect(loadingButton).toBeDisabled();
-    expect(loadingButton).toHaveAttribute("aria-busy", "true");
-    expect(
-      screen.getByText("TaskMiner AI prépare votre brouillon"),
-    ).toBeInTheDocument();
-    expect(mockedGenerate).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders API errors without exposing implementation details", async () => {
-    const user = userEvent.setup();
-    mockedGenerate.mockRejectedValue(
-      new ApiError("Workspace not found.", 404, {
-        detail: "Workspace not found.",
-      }),
-    );
-    renderWithQuery(<AIPage />);
-    await user.type(
-      await screen.findByLabelText("Brief du projet"),
-      "Prepare a structured customer onboarding project plan.",
-    );
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-
-    expect(await screen.findByText("Workspace not found.")).toBeInTheDocument();
-    expect(screen.queryByText(/stack/i)).not.toBeInTheDocument();
-  });
-
-  it("supports repeated generation without persisting the previous draft", async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<AIPage />);
-    const prompt = await screen.findByLabelText("Brief du projet");
-    await user.type(prompt, "Prepare the first structured project plan.");
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-    await screen.findByText(aiPlanFixture.summary);
-    await user.click(
-      screen.getByRole("button", { name: "Modifier la tâche 01" }),
-    );
-    expect(screen.getByLabelText("Titre")).toBeInTheDocument();
-
-    await user.clear(prompt);
-    await user.type(prompt, "Prepare the revised structured project plan.");
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-
-    await waitFor(() => {
-      expect(mockedGenerate).toHaveBeenCalledTimes(2);
-    });
-    expect(screen.getAllByText("Brouillon non enregistré")).toHaveLength(1);
-    expect(screen.queryByLabelText("Titre")).not.toBeInTheDocument();
+    expect(await findBrief()).toHaveValue("");
     expect(mockedApply).not.toHaveBeenCalled();
   });
 
-  it("ignores a planning draft without applying it and allows another generation", async () => {
+  it("finds an edited proposal again after leaving the page", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<AIPage />);
-    const prompt = await screen.findByLabelText("Brief du projet");
-    await user.type(prompt, "Prepare a cancellable structured project plan.");
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-
-    expect(await screen.findByText(aiPlanFixture.summary)).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Ignorer le brouillon" }),
-    );
-
-    expect(mockedApply).not.toHaveBeenCalled();
-    expect(screen.queryByText(aiPlanFixture.summary)).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Votre brouillon apparaîtra ici"),
-    ).toBeInTheDocument();
-    expect(sessionStorage.getItem("taskminer-ai-apply-draft-v1")).toBe("null");
-
-    await user.clear(prompt);
-    await user.type(prompt, "Prepare a new plan after ignoring the draft.");
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
+    const firstRender = renderPage();
+    await generate(user);
+    const name = await screen.findByLabelText("Nom du projet");
+    await user.clear(name);
+    await user.type(name, "Lancement relu");
     await waitFor(() => {
-      expect(mockedGenerate).toHaveBeenCalledTimes(2);
-    });
-    expect(await screen.findByText(aiPlanFixture.summary)).toBeInTheDocument();
-  });
-
-  it("applies after confirmation and renders a stable success state", async () => {
-    const user = userEvent.setup();
-    renderWithQuery(
-      <MemoryRouter>
-        <AIPage />
-      </MemoryRouter>,
-    );
-    await user.type(
-      await screen.findByLabelText("Brief du projet"),
-      "Prepare the mobile application launch before September.",
-    );
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-    const applyButton = await screen.findByRole("button", {
-      name: "Appliquer le plan",
-    });
-    await waitFor(() => {
-      expect(applyButton).toBeEnabled();
-    });
-    await user.click(applyButton);
-    await user.click(
-      screen.getByRole("button", { name: "Confirmer et créer" }),
-    );
-
-    expect(
-      await screen.findByText("Plan appliqué avec succès"),
-    ).toBeInTheDocument();
-    expect(mockedApply).toHaveBeenCalledTimes(1);
-    expect(
-      screen.queryByText("Brouillon non enregistré"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/Prepare the mobile application/),
-    ).toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole("button", { name: "Créer un nouveau plan" }),
-    );
-    expect(
-      screen.getByText("Votre brouillon apparaîtra ici"),
-    ).toBeInTheDocument();
-    expect(sessionStorage.getItem("taskminer-ai-apply-draft-v1")).toBe("null");
-  });
-
-  it("submits every edited selected task from a seven-task existing-project draft", async () => {
-    const user = userEvent.setup();
-    mockedGenerate.mockResolvedValue(aiSevenTaskPlanFixture);
-    mockedApply.mockResolvedValue({
-      ...aiApplyFixture,
-      created_project: false,
-      created_task_count: 6,
-      created_task_ids: Array.from(
-        { length: 6 },
-        (_, index) => `20000000-0000-4000-8000-00000000000${String(index + 1)}`,
-      ),
-      project_id: projectFixture.id,
-      skipped_task_count: 1,
-    });
-    renderWithQuery(
-      <MemoryRouter>
-        <AIPage />
-      </MemoryRouter>,
-    );
-    const projectSelect = await screen.findByLabelText(/Projet/);
-    await waitFor(() => {
-      expect(projectSelect).toBeEnabled();
-      expect(
-        screen.getByRole("option", { name: projectFixture.name }),
-      ).toBeInTheDocument();
-    });
-    await user.selectOptions(projectSelect, projectFixture.id);
-    await user.type(
-      screen.getByLabelText("Brief du projet"),
-      "Prepare the full TaskMiner AI apply validation plan.",
-    );
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-
-    await user.click(
-      await screen.findByRole("button", { name: "Modifier la tâche 01" }),
-    );
-    const firstTitle = (await screen.findAllByLabelText(/Titre/))[0];
-    if (!firstTitle) throw new Error("Expected the first generated task title");
-    await user.clear(firstTitle);
-    await user.type(firstTitle, "TEST IA - Définir le périmètre");
-    await user.click(screen.getByLabelText("Inclure la tâche 7"));
-
-    expect(screen.getByText("6 sur 7 sélectionnées")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        `6 tâches seront créées dans « ${projectFixture.name} » · 0 assignation.`,
-      ),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Appliquer le plan" }));
-    expect(
-      screen.getByText(
-        `Vous allez ajouter 6 tâches au projet « ${projectFixture.name} », dont 0 assignation. Cette action modifiera TaskMiner.`,
-      ),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Annuler" }));
-    expect(mockedApply).not.toHaveBeenCalled();
-    expect(screen.getByText("6 sur 7 sélectionnées")).toBeInTheDocument();
-    expect(
-      screen.getByDisplayValue("TEST IA - Définir le périmètre"),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Appliquer le plan" }));
-    await user.click(
-      screen.getByRole("button", { name: "Confirmer et créer" }),
-    );
-
-    await waitFor(() => {
-      expect(mockedApply).toHaveBeenCalledTimes(1);
-    });
-    const request = mockedApply.mock.calls[0]?.[0];
-    expect(request?.project_id).toBe(projectFixture.id);
-    expect(request?.project).toBeNull();
-    expect(request?.source_task_count).toBe(7);
-    expect(request?.tasks).toHaveLength(6);
-    expect(request?.tasks.map((task) => task.source_order)).toEqual([
-      1, 2, 3, 4, 5, 6,
-    ]);
-    expect(request?.tasks[0]?.title).toBe("TEST IA - Définir le périmètre");
-    expect(request?.tasks.some((task) => task.source_order === 7)).toBe(false);
-  });
-
-  it("restores an edited unapplied draft after leaving the AI page", async () => {
-    const user = userEvent.setup();
-    mockedGenerate.mockResolvedValue(aiSevenTaskPlanFixture);
-    const firstRender = renderWithQuery(<AIPage />);
-    await user.type(
-      await screen.findByLabelText("Brief du projet"),
-      "Prepare a persistent review draft for navigation testing.",
-    );
-    await user.click(screen.getByRole("button", { name: "Générer le plan" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Modifier la tâche 01" }),
-    );
-    const firstTitle = (await screen.findAllByLabelText(/Titre/))[0];
-    if (!firstTitle) throw new Error("Expected the first generated task title");
-    await user.clear(firstTitle);
-    await user.type(firstTitle, "Brouillon conservé après navigation");
-    await user.click(screen.getByLabelText("Inclure la tâche 7"));
-    await waitFor(() => {
-      expect(sessionStorage.getItem("taskminer-ai-apply-draft-v1")).toContain(
-        "Brouillon conservé après navigation",
+      expect(sessionStorage.getItem("taskminer-ai-draft")).toContain(
+        "Lancement relu",
       );
     });
     firstRender.unmount();
 
-    renderWithQuery(<AIPage />);
-
-    expect(
-      (await screen.findAllByText("Brouillon conservé après navigation"))
-        .length,
-    ).toBeGreaterThan(0);
-    await user.click(
-      screen.getByRole("button", { name: "Modifier la tâche 01" }),
+    renderPage();
+    expect(await screen.findByLabelText("Nom du projet")).toHaveValue(
+      "Lancement relu",
     );
-    expect(
-      screen.getByDisplayValue("Brouillon conservé après navigation"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("6 sur 7 sélectionnées")).toBeInTheDocument();
     expect(mockedGenerate).toHaveBeenCalledTimes(1);
-    expect(mockedApply).not.toHaveBeenCalled();
+  });
+
+  it("does not show a proposal prepared for another workspace", async () => {
+    const user = userEvent.setup();
+    const firstRender = renderPage();
+    await generate(user);
+    await screen.findByLabelText("Nom du projet");
+    firstRender.unmount();
+
+    const other = {
+      ...workspaceFixture,
+      id: "00000000-0000-4000-8000-000000000099",
+    };
+    mockedListWorkspaces.mockResolvedValue([workspaceFixture, other]);
+    useWorkspaceStore.setState({ activeWorkspaceId: other.id });
+    renderPage();
+
+    expect(await findBrief()).toBeInTheDocument();
+    expect(screen.queryByLabelText("Nom du projet")).toBeNull();
   });
 
   it("reviews and applies selected natural-language project changes", async () => {
     const user = userEvent.setup();
-    renderWithQuery(
-      <MemoryRouter>
-        <AIPage />
-      </MemoryRouter>,
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Faire évoluer un projet" }),
     );
-    await user.click(screen.getByRole("tab", { name: "Modifier un projet" }));
     const projectSelect = await screen.findByLabelText("Projet");
     await waitFor(() => {
       expect(projectSelect).toBeEnabled();
@@ -561,14 +402,16 @@ describe("AIPage", () => {
       screen.getByRole("button", { name: "Nouvelle instruction" }),
     );
     expect(
-      screen.getByText("Le comparatif apparaîtra ici"),
+      screen.getByRole("button", { name: "Analyser les modifications" }),
     ).toBeInTheDocument();
   });
 
   it("ignores a change draft without mutation and allows a new analysis", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<AIPage />);
-    await user.click(screen.getByRole("tab", { name: "Modifier un projet" }));
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Faire évoluer un projet" }),
+    );
     const projectSelect = await screen.findByLabelText("Projet");
     await waitFor(() => {
       expect(projectSelect).toBeEnabled();
@@ -592,7 +435,7 @@ describe("AIPage", () => {
     expect(mockedApplyChanges).not.toHaveBeenCalled();
     expect(screen.queryByText("3 sur 3 sélectionnées")).not.toBeInTheDocument();
     expect(
-      screen.getByText("Le comparatif apparaîtra ici"),
+      screen.getByRole("button", { name: "Analyser les modifications" }),
     ).toBeInTheDocument();
     expect(sessionStorage.getItem("taskminer-ai-change-draft-v1")).toBe("null");
 
@@ -609,8 +452,10 @@ describe("AIPage", () => {
 
   it("restores an edited project-change draft within the browser tab", async () => {
     const user = userEvent.setup();
-    const firstRender = renderWithQuery(<AIPage />);
-    await user.click(screen.getByRole("tab", { name: "Modifier un projet" }));
+    const firstRender = renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Faire évoluer un projet" }),
+    );
     const projectSelect = await screen.findByLabelText("Projet");
     await waitFor(() => {
       expect(projectSelect).toBeEnabled();
@@ -642,7 +487,7 @@ describe("AIPage", () => {
     });
     firstRender.unmount();
 
-    renderWithQuery(<AIPage />);
+    renderPage();
 
     expect(
       await screen.findByText("2 sur 3 sélectionnées"),
@@ -673,12 +518,10 @@ describe("AIPage", () => {
         },
       }),
     );
-    renderWithQuery(
-      <MemoryRouter>
-        <AIPage />
-      </MemoryRouter>,
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Faire évoluer un projet" }),
     );
-    await user.click(screen.getByRole("tab", { name: "Modifier un projet" }));
     const projectSelect = await screen.findByLabelText("Projet");
     await waitFor(() => {
       expect(projectSelect).toBeEnabled();

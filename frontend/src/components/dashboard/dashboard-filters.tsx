@@ -30,7 +30,7 @@ export const DashboardFilters = memo(function DashboardFilters({
 
   return (
     <section
-      aria-label="Filtres globaux du dashboard"
+      aria-label="Filtres des statistiques"
       className="bg-card rounded-card grid gap-3 border p-4 shadow-xs sm:grid-cols-2 xl:grid-cols-[auto_repeat(4,minmax(0,1fr))_auto] xl:items-end"
     >
       <div className="text-muted-foreground flex items-center gap-2 self-center text-sm font-medium sm:col-span-2 xl:col-span-1">
@@ -38,9 +38,9 @@ export const DashboardFilters = memo(function DashboardFilters({
         Filtres
       </div>
       <label className="space-y-1.5 text-sm font-medium">
-        <span>Workspace</span>
+        <span>Espace de travail</span>
         <Select
-          aria-label="Filtrer par workspace"
+          aria-label="Filtrer par espace de travail"
           onChange={(event) => {
             const workspaceId = event.target.value;
             const nextFilters = { ...filters };
