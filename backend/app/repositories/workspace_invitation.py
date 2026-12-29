@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.user import User
 from app.models.workspace import Workspace
@@ -115,6 +115,28 @@ class WorkspaceInvitationRepository:
             .limit(params.limit)
         )
         return list(self.session.scalars(statement).unique().all()), total
+
+    def list_pending_for_email(
+        self,
+        email: str,
+        now: datetime,
+    ) -> list[WorkspaceInvitation]:
+        statement = (
+            select(WorkspaceInvitation)
+            .join(Workspace, WorkspaceInvitation.workspace_id == Workspace.id)
+            .options(
+                joinedload(WorkspaceInvitation.workspace),
+                joinedload(WorkspaceInvitation.invited_by),
+            )
+            .where(
+                func.lower(WorkspaceInvitation.email) == email.strip().lower(),
+                WorkspaceInvitation.status == InvitationStatus.PENDING,
+                WorkspaceInvitation.expires_at > now,
+                Workspace.deleted_at.is_(None),
+            )
+            .order_by(WorkspaceInvitation.created_at.desc())
+        )
+        return list(self.session.scalars(statement).all())
 
     def get_by_token(
         self,

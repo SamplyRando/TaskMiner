@@ -6,11 +6,13 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from pydantic import ValidationError
 
 from app.api.deps import CurrentUserDep, ProjectServiceDep
-from app.models.project import Project
 from app.schemas.pagination import PaginatedResponse
 from app.schemas.project import (
     ProjectCreate,
     ProjectListParams,
+    ProjectMilestoneCreate,
+    ProjectMilestoneRead,
+    ProjectMilestoneUpdate,
     ProjectRead,
     ProjectTaskStatusCreate,
     ProjectTaskStatusRead,
@@ -21,6 +23,8 @@ from app.schemas.project import (
 from app.schemas.project_template import ProjectTemplate
 from app.services.permission import PermissionDeniedError
 from app.services.project import (
+    ProjectMilestoneLimitError,
+    ProjectMilestoneNotFoundError,
     ProjectNotFoundError,
     ProjectStatusInUseError,
     ProjectStatusInvariantError,
@@ -54,9 +58,9 @@ def create_project(
     current_user: CurrentUserDep,
     service: ProjectServiceDep,
     workspace_id: Annotated[UUID | None, Query()] = None,
-) -> Project:
+) -> ProjectRead:
     try:
-        return service.create_project(current_user, data, workspace_id)
+        return service.read(service.create_project(current_user, data, workspace_id))
     except WorkspaceNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -84,7 +88,7 @@ async def import_project_template(
     service: ProjectServiceDep,
     workspace_id: Annotated[UUID, Query()],
     file: Annotated[UploadFile, File()],
-) -> Project:
+) -> ProjectRead:
     raw = await file.read(MAX_TEMPLATE_BYTES + 1)
     if len(raw) > MAX_TEMPLATE_BYTES:
         raise HTTPException(
@@ -93,7 +97,9 @@ async def import_project_template(
         )
     try:
         template = ProjectTemplate.model_validate(json.loads(raw))
-        return service.import_template(current_user, workspace_id, template)
+        return service.read(
+            service.import_template(current_user, workspace_id, template)
+        )
     except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -118,9 +124,9 @@ def get_project(
     project_id: UUID,
     current_user: CurrentUserDep,
     service: ProjectServiceDep,
-) -> Project:
+) -> ProjectRead:
     try:
-        return service.get_project(current_user, project_id)
+        return service.read(service.get_project(current_user, project_id))
     except ProjectNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -152,9 +158,9 @@ def duplicate_project(
     project_id: UUID,
     current_user: CurrentUserDep,
     service: ProjectServiceDep,
-) -> Project:
+) -> ProjectRead:
     try:
-        return service.duplicate_project(current_user, project_id)
+        return service.read(service.duplicate_project(current_user, project_id))
     except ProjectNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -295,9 +301,9 @@ def update_project(
     data: ProjectUpdate,
     current_user: CurrentUserDep,
     service: ProjectServiceDep,
-) -> Project:
+) -> ProjectRead:
     try:
-        return service.update_project(current_user, project_id, data)
+        return service.read(service.update_project(current_user, project_id, data))
     except ProjectNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -331,3 +337,75 @@ def delete_project(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient permissions.",
         ) from exc
+
+
+def _milestone_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, ProjectNotFoundError):
+        return HTTPException(status_code=404, detail="Project not found.")
+    if isinstance(exc, ProjectMilestoneNotFoundError):
+        return HTTPException(status_code=404, detail="Milestone not found.")
+    if isinstance(exc, ProjectMilestoneLimitError):
+        return HTTPException(status_code=409, detail="Too many milestones.")
+    return HTTPException(status_code=403, detail="Insufficient permissions.")
+
+
+MILESTONE_ERRORS = (
+    ProjectNotFoundError,
+    ProjectMilestoneNotFoundError,
+    ProjectMilestoneLimitError,
+    PermissionDeniedError,
+)
+
+
+@router.post(
+    "/{project_id}/milestones",
+    response_model=ProjectMilestoneRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_project_milestone(
+    project_id: UUID,
+    data: ProjectMilestoneCreate,
+    current_user: CurrentUserDep,
+    service: ProjectServiceDep,
+) -> ProjectMilestoneRead:
+    try:
+        return ProjectMilestoneRead.model_validate(
+            service.add_milestone(current_user, project_id, data)
+        )
+    except MILESTONE_ERRORS as exc:
+        raise _milestone_http_error(exc) from exc
+
+
+@router.patch(
+    "/{project_id}/milestones/{milestone_id}",
+    response_model=ProjectMilestoneRead,
+)
+def update_project_milestone(
+    project_id: UUID,
+    milestone_id: UUID,
+    data: ProjectMilestoneUpdate,
+    current_user: CurrentUserDep,
+    service: ProjectServiceDep,
+) -> ProjectMilestoneRead:
+    try:
+        return ProjectMilestoneRead.model_validate(
+            service.update_milestone(current_user, project_id, milestone_id, data)
+        )
+    except MILESTONE_ERRORS as exc:
+        raise _milestone_http_error(exc) from exc
+
+
+@router.delete(
+    "/{project_id}/milestones/{milestone_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_project_milestone(
+    project_id: UUID,
+    milestone_id: UUID,
+    current_user: CurrentUserDep,
+    service: ProjectServiceDep,
+) -> None:
+    try:
+        service.delete_milestone(current_user, project_id, milestone_id)
+    except MILESTONE_ERRORS as exc:
+        raise _milestone_http_error(exc) from exc

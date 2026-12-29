@@ -1,9 +1,10 @@
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import CurrentUserDep, DashboardServiceDep
+from app.api.deps import CurrentUserDep, DashboardServiceDep, HomeServiceDep
 from app.schemas.dashboard import (
     DashboardFilters,
     DashboardPeriod,
@@ -11,6 +12,8 @@ from app.schemas.dashboard import (
     DashboardRead,
     DashboardRecentProjectPage,
 )
+
+from app.schemas.home import HomeRead
 
 
 router = APIRouter()
@@ -23,6 +26,16 @@ def list_dashboard_projects(
     params: Annotated[DashboardProjectListParams, Query()],
 ) -> DashboardRecentProjectPage:
     return service.list_projects(current_user, params)
+
+
+@router.get("/home", response_model=HomeRead)
+def get_home(
+    current_user: CurrentUserDep,
+    service: HomeServiceDep,
+    workspace_id: Annotated[UUID, Query()],
+    today: Annotated[date | None, Query()] = None,
+) -> HomeRead:
+    return service.get_home(current_user, workspace_id, today)
 
 
 @router.get("", response_model=DashboardRead)

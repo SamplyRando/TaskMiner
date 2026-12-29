@@ -33,6 +33,7 @@ from app.ai.schemas import (
     AIProjectContext,
     AIProjectPlanRequest,
     AIProjectPlanningContext,
+    AIProjectPlanDraft,
     AIProjectPlanResponse,
     AIProjectTaskContext,
     AITaskChangeState,
@@ -168,43 +169,40 @@ def test_project_plan_uses_responses_structured_output_without_storage() -> None
     assert parse.await_args is not None
     kwargs = parse.await_args.kwargs
     assert kwargs["model"] == "gpt-5.6-luna"
-    assert kwargs["text_format"] is AIProjectPlanResponse
+    assert kwargs["text_format"] is AIProjectPlanDraft
     assert kwargs["store"] is False
-    assert kwargs["timeout"] == 30.0
+    assert kwargs["timeout"] == 50.0
     sent = json.loads(kwargs["input"])
     assert sent == {
         "available_members": [],
         "brief": request.prompt,
         "current_project": None,
-        "current_workspace": None,
+        "today": None,
+        "timezone": "Europe/Paris",
+        "start_date": None,
         "target_date": "2026-09-01",
+        "team_size": 1,
         "planning_mode": "new_project",
+        "previous_attempt_error": None,
     }
     assert str(request.workspace_id) not in kwargs["input"]
-    assert "Never state or imply" in kwargs["instructions"]
-    assert "Never invent people, organizations" in kwargs["instructions"]
-    assert "smallest sufficient set" in kwargs["instructions"]
-    assert "Safe recommendation" in kwargs["instructions"]
-    assert "language used by the user's brief" in kwargs["instructions"]
-    assert 'Do not use "To determine"' in kwargs["instructions"]
-    assert "An operational choice is not a missing fact" in kwargs["instructions"]
-    assert (
-        "you MUST provide a context-specific recommended approach"
-        in kwargs["instructions"]
-    )
-    assert "relative execution windows" in kwargs["instructions"]
-    assert "Do not add a warning merely because" in kwargs["instructions"]
-    warnings_schema = AIProjectPlanResponse.model_json_schema()["properties"][
-        "warnings"
-    ]
+    instructions = " ".join(kwargs["instructions"].split())
+    assert "never state or imply that anything was saved" in instructions
+    assert "Never invent people, team members, organizations" in instructions
+    assert "smallest sufficient set" in instructions
+    assert "Safe recommendation" in instructions
+    assert "language of the brief" in instructions
+    assert '"today" is the user\'s real current day' in instructions
+    assert "TaskMiner computes the schedule" in instructions
+    schema = AIProjectPlanDraft.model_json_schema()
+    assert "schedule" not in schema["properties"]
+    warnings_schema = schema["properties"]["warnings"]
     assert "unresolved factual inputs" in warnings_schema["description"]
-    assert "Do not warn merely" in warnings_schema["description"]
 
 
 def test_project_plan_sends_minimal_member_context_and_accepts_known_assignee() -> None:
     member_id = uuid4()
     context = AIProjectPlanningContext(
-        workspace_name="Payments team",
         project_name="Production billing",
         project_description="Validate the existing Stripe integration.",
         assignable_members=[
@@ -236,18 +234,16 @@ def test_project_plan_sends_minimal_member_context_and_accepts_known_assignee() 
     sent = json.loads(parse.await_args.kwargs["input"])
     assert sent["available_members"] == [
         {
-            "display_name": "Ada Lovelace",
-            "role": "member",
+            "name": "Ada Lovelace",
             "user_id": str(member_id),
         }
     ]
-    assert sent["current_workspace"] == {"name": "Payments team"}
+    assert "current_workspace" not in sent
     assert sent["current_project"] == {
         "description": "Validate the existing Stripe integration.",
         "name": "Production billing",
     }
     assert "email" not in parse.await_args.kwargs["input"]
-    assert "provider/tool category" in parse.await_args.kwargs["instructions"]
 
 
 def test_project_plan_accepts_external_details_only_when_supplied() -> None:
@@ -466,83 +462,25 @@ def test_unrelated_project_brief_uses_the_same_recommendation_hierarchy() -> Non
     assert all(task.suggested_assignee_id is None for task in result.value.tasks)
 
 
-def test_project_plan_rejects_fabricated_contact_details() -> None:
+def test_project_plan_masks_fabricated_details_without_losing_the_plan() -> None:
     plan = valid_plan()
-    plan.tasks[
-        0
-    ].description = (
-        "Contact made-up@example.test and obtain written approval before delivery."
+    plan.tasks[0].description = "Contact made-up@example.test about the 900 € quote."
+    plan.tasks[0].subtasks = ["Open https://made-up.example.test/form."]
+    provider, _ = provider_with_result(plan)
+
+    result = asyncio.run(
+        provider.generate_project_plan(
+            AIProjectPlanRequest(
+                workspace_id=uuid4(),
+                prompt="Prepare a concrete launch plan with accountable reviews.",
+            )
+        )
     )
-    provider, _ = provider_with_result(plan)
 
-    with pytest.raises(AIProviderResponseError):
-        asyncio.run(
-            provider.generate_project_plan(
-                AIProjectPlanRequest(
-                    workspace_id=uuid4(),
-                    prompt="Prepare a concrete launch plan with accountable reviews.",
-                )
-            )
-        )
-
-
-@pytest.mark.parametrize(
-    "title",
-    [
-        "Contact suppliers",
-        "Prepare communication",
-        "Find partners",
-        "Configure a service",
-        "Check integration",
-    ],
-)
-def test_project_plan_rejects_generic_filler_titles(title: str) -> None:
-    plan = valid_plan()
-    plan.tasks[0].title = title
-    provider, _ = provider_with_result(plan)
-
-    with pytest.raises(AIProviderResponseError):
-        asyncio.run(
-            provider.generate_project_plan(
-                AIProjectPlanRequest(
-                    workspace_id=uuid4(),
-                    prompt="Prepare a concrete and execution-ready launch plan.",
-                )
-            )
-        )
-
-
-def test_project_plan_rejects_repeated_tasks() -> None:
-    plan = valid_plan()
-    plan.tasks[1].title = f"  {plan.tasks[0].title.upper()}  "
-    provider, _ = provider_with_result(plan)
-
-    with pytest.raises(AIProviderResponseError):
-        asyncio.run(
-            provider.generate_project_plan(
-                AIProjectPlanRequest(
-                    workspace_id=uuid4(),
-                    prompt="Prepare a concrete and execution-ready launch plan.",
-                )
-            )
-        )
-
-
-def test_project_plan_rejects_an_assignee_outside_supplied_context() -> None:
-    plan = valid_plan()
-    plan.tasks[0].suggested_assignee_id = uuid4()
-    provider, _ = provider_with_result(plan)
-
-    with pytest.raises(AIProviderResponseError):
-        asyncio.run(
-            provider.generate_project_plan(
-                AIProjectPlanRequest(
-                    workspace_id=uuid4(),
-                    prompt="Prepare a six-week ecommerce launch plan.",
-                ),
-                AIProjectPlanningContext(assignable_members=[]),
-            )
-        )
+    task = result.value.tasks[0]
+    assert task.description == "Contact to confirm about the to confirm quote."
+    assert task.subtasks == ["Open to confirm."]
+    assert len(result.value.tasks) == 2
 
 
 def test_project_plan_returns_provider_token_usage_for_server_metering() -> None:

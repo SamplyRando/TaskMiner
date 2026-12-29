@@ -6,15 +6,18 @@ from sqlalchemy.exc import IntegrityError
 from app.ai.schemas import (
     AIApplyProjectPlanRequest,
     AIApplyProjectPlanResponse,
+    AIApprovedMilestone,
 )
 from app.core.events import DomainEvent, publish
 from app.models.ai_plan_application import AIPlanApplication
 from app.models.project import Project
+from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.repositories.ai_plan_application import AIPlanApplicationRepository
 from app.repositories.project import ProjectRepository
 from app.repositories.workspace_member import WorkspaceMemberRepository
+from app.schemas.project import ProjectMilestoneCreate
 from app.schemas.task import TaskCreate
 from app.services.permission import PermissionService
 from app.services.project import ProjectService
@@ -124,25 +127,32 @@ class AIApplyService:
                 data,
                 events,
             )
+            milestone_ids = self._stage_milestones(project, data)
+            tasks_by_order: dict[int, Task] = {}
             task_ids: list[UUID] = []
             for approved_task in sorted(data.tasks, key=lambda task: task.source_order):
                 task, task_event = self.task_service.stage_task(
                     user,
                     project,
-                    TaskCreate.model_validate(
-                        approved_task.model_dump(
-                            include={
-                                "title",
-                                "description",
-                                "status",
-                                "priority",
-                                "due_date",
-                            }
-                        )
+                    TaskCreate(
+                        title=approved_task.title,
+                        description=approved_task.description,
+                        status=approved_task.status,
+                        priority=approved_task.priority,
+                        start_date=approved_task.start_date,
+                        due_date=approved_task.due_date,
+                        estimated_hours=approved_task.estimated_hours,
+                        subtasks=approved_task.subtasks,
+                        milestone_id=(
+                            milestone_ids[approved_task.milestone]
+                            if approved_task.milestone
+                            else None
+                        ),
                     ),
                     source=AI_APPLY_SOURCE,
                 )
                 task_ids.append(task.id)
+                tasks_by_order[approved_task.source_order] = task
                 events.append(task_event)
                 if approved_task.assigned_user_id is not None:
                     assignee = assignees[approved_task.assigned_user_id]
@@ -156,6 +166,14 @@ class AIApplyService:
                             source=AI_APPLY_SOURCE,
                         )
                     )
+
+            # Draft orders are only meaningful in this payload: translate them to the
+            # identifiers just assigned by the database, in the same transaction.
+            for approved_task in data.tasks:
+                tasks_by_order[approved_task.source_order].prerequisites = [
+                    tasks_by_order[order]
+                    for order in sorted(set(approved_task.depends_on))
+                ]
 
             skipped_task_count = data.source_task_count - len(data.tasks)
             self.application_repository.complete(
@@ -175,12 +193,14 @@ class AIApplyService:
             created_project=creating_project,
             created_task_ids=task_ids,
             created_task_count=len(task_ids),
+            created_milestone_count=len(milestone_ids),
+            created_dependency_count=self._dependency_count(data),
             created_assignment_count=sum(
                 task.assigned_user_id is not None for task in data.tasks
             ),
             skipped_task_count=skipped_task_count,
             idempotent_replay=False,
-            warnings=self._advisory_warnings(data),
+            warnings=self._chronology_warnings(data),
         )
 
     def _resolve_project(
@@ -215,13 +235,53 @@ class AIApplyService:
             publish(event)
 
     @staticmethod
-    def _advisory_warnings(data: AIApplyProjectPlanRequest) -> list[str]:
-        if any(task.milestone or task.depends_on for task in data.tasks):
-            return [
-                "Milestone and dependency suggestions are advisory and were not "
-                "persisted."
-            ]
-        return []
+    def _milestones(data: AIApplyProjectPlanRequest) -> list[AIApprovedMilestone]:
+        """Return listed milestones plus any only referenced by a task."""
+
+        milestones = {milestone.name: milestone for milestone in data.milestones}
+        for task in data.tasks:
+            if task.milestone and task.milestone not in milestones:
+                milestones[task.milestone] = AIApprovedMilestone(name=task.milestone)
+        return list(milestones.values())
+
+    def _stage_milestones(
+        self,
+        project: Project,
+        data: AIApplyProjectPlanRequest,
+    ) -> dict[str, UUID]:
+        return {
+            milestone.name: self.project_repository.add_milestone(
+                project,
+                ProjectMilestoneCreate(**milestone.model_dump()),
+                commit=False,
+            ).id
+            for milestone in self._milestones(data)
+        }
+
+    @staticmethod
+    def _dependency_count(data: AIApplyProjectPlanRequest) -> int:
+        return sum(len(set(task.depends_on)) for task in data.tasks)
+
+    @staticmethod
+    def _chronology_warnings(data: AIApplyProjectPlanRequest) -> list[str]:
+        """Report, without blocking, dates the user set against the dependencies."""
+
+        by_order = {task.source_order: task for task in data.tasks}
+        warnings: list[str] = []
+        for task in data.tasks:
+            start = task.start_date or task.due_date
+            for order in sorted(set(task.depends_on)):
+                prerequisite = by_order[order]
+                if (
+                    start is not None
+                    and prerequisite.due_date is not None
+                    and start.date() < prerequisite.due_date.date()
+                ):
+                    warnings.append(
+                        f"« {task.title} » commence avant la fin de "
+                        f"« {prerequisite.title} »."
+                    )
+        return warnings
 
     @classmethod
     def _replay(
@@ -241,10 +301,12 @@ class AIApplyService:
                 UUID(task_id) for task_id in application.created_task_ids
             ],
             created_task_count=len(application.created_task_ids),
+            created_milestone_count=len(cls._milestones(data)),
+            created_dependency_count=cls._dependency_count(data),
             created_assignment_count=sum(
                 task.assigned_user_id is not None for task in data.tasks
             ),
             skipped_task_count=application.skipped_task_count,
             idempotent_replay=True,
-            warnings=cls._advisory_warnings(data),
+            warnings=cls._chronology_warnings(data),
         )

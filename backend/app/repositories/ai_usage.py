@@ -48,6 +48,7 @@ class AIUsageRepository:
     ) -> int:
         statement = select(func.count(AIUsageEvent.id)).where(
             AIUsageEvent.workspace_id == workspace_id,
+            AIUsageEvent.status != "failed",
             AIUsageEvent.created_at >= start,
             AIUsageEvent.created_at < end,
         )
@@ -61,8 +62,17 @@ class AIUsageRepository:
     ) -> int:
         statement = select(func.count(AIUsageEvent.id)).where(
             AIUsageEvent.free_quota_owner_id == owner_id,
+            AIUsageEvent.status != "failed",
             AIUsageEvent.created_at >= start,
             AIUsageEvent.created_at < end,
+        )
+        return int(self.session.scalar(statement) or 0)
+
+    def count_user_failures_since(self, user_id: UUID, since: datetime) -> int:
+        statement = select(func.count(AIUsageEvent.id)).where(
+            AIUsageEvent.user_id == user_id,
+            AIUsageEvent.status == "failed",
+            AIUsageEvent.created_at >= since,
         )
         return int(self.session.scalar(statement) or 0)
 
@@ -145,8 +155,16 @@ class AIUsageRepository:
         *,
         latency_ms: int,
         error_code: str,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        total_tokens: int | None = None,
+        estimated_cost_usd: Decimal | None = None,
     ) -> None:
         event.status = "failed"
+        event.input_tokens = input_tokens
+        event.output_tokens = output_tokens
+        event.total_tokens = total_tokens
+        event.estimated_cost_usd = estimated_cost_usd
         event.latency_ms = latency_ms
         event.error_code = error_code
         self.session.flush()
@@ -183,7 +201,7 @@ class AIUsageRepository:
         end: datetime,
     ) -> AIUsageAggregate:
         statement = select(
-            func.count(AIUsageEvent.id),
+            func.sum(case((AIUsageEvent.status != "failed", 1), else_=0)),
             func.sum(case((AIUsageEvent.status == "success", 1), else_=0)),
             func.sum(case((AIUsageEvent.status == "failed", 1), else_=0)),
             func.coalesce(func.sum(AIUsageEvent.input_tokens), 0),

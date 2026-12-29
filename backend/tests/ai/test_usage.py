@@ -26,6 +26,7 @@ from app.ai.schemas import (
     AIProjectPlanRequest,
     AIProjectPlanningContext,
 )
+from app.ai.usage_service import MAX_FAILURES_PER_DAY
 from app.api.deps import get_ai_provider_dependency
 from app.core.config import settings
 from app.main import app
@@ -254,10 +255,11 @@ def test_provider_failure_is_recorded_with_safe_normalized_code(
     assert event.error_code == expected_code
     assert event.latency_ms is not None
     assert event.input_tokens is None
-    assert provider.call_count == 1
+    # Only an unusable answer is worth one corrective attempt.
+    assert provider.call_count == (2 if expected_status == 502 else 1)
 
 
-def test_provider_failure_consumes_one_quota_unit_but_no_local_rejection_event(
+def test_provider_failure_does_not_consume_quota(
     client: TestClient,
     workspace: CreatedWorkspace,
     database_session: Session,
@@ -271,6 +273,12 @@ def test_provider_failure_consumes_one_quota_unit_but_no_local_rejection_event(
         headers=workspace.owner.headers,
         json=plan_payload(workspace.id),
     )
+    app.dependency_overrides[get_ai_provider_dependency] = MockAIProvider
+    recovered = client.post(
+        "/api/v1/ai/project-plan",
+        headers=workspace.owner.headers,
+        json=plan_payload(workspace.id),
+    )
     rejected = client.post(
         "/api/v1/ai/project-plan",
         headers=workspace.owner.headers,
@@ -278,15 +286,47 @@ def test_provider_failure_consumes_one_quota_unit_but_no_local_rejection_event(
     )
 
     assert failed.status_code == 503
+    assert recovered.status_code == 200
     assert rejected.status_code == 429
-    assert rejected.json()["detail"] == {
-        "code": "ai_quota_reached",
-        "message": "AI request limit reached for the Free plan.",
-        "plan": "free",
-        "limit": 1,
-    }
-    assert provider.call_count == 1
-    assert database_session.scalar(select(func.count(AIUsageEvent.id))) == 1
+    assert rejected.json()["detail"]["code"] == "ai_quota_reached"
+    summary = client.get(
+        f"/api/v1/workspaces/{workspace.id}/subscription",
+        headers=workspace.owner.headers,
+    )
+    assert summary.json()["usage"]["ai_requests_this_month"] == 1
+
+
+def test_repeated_failures_are_capped_before_reaching_the_provider(
+    client: TestClient,
+    workspace: CreatedWorkspace,
+    database_session: Session,
+) -> None:
+    now = datetime.now(timezone.utc)
+    database_session.add_all(
+        AIUsageEvent(
+            workspace_id=workspace.id,
+            user_id=workspace.owner.id,
+            operation_type="project_plan",
+            provider="openai",
+            model="gpt-5.6-luna",
+            status="failed",
+            created_at=now - timedelta(hours=2),
+        )
+        for _ in range(MAX_FAILURES_PER_DAY)
+    )
+    database_session.commit()
+    provider = FailingMeteredProvider(AIProviderUnavailableError())
+    app.dependency_overrides[get_ai_provider_dependency] = lambda: provider
+
+    response = client.post(
+        "/api/v1/ai/project-plan",
+        headers=workspace.owner.headers,
+        json=plan_payload(workspace.id),
+    )
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "3600"
+    assert provider.call_count == 0
 
 
 def test_monthly_quota_rejects_before_provider_and_does_not_count_rejection(
@@ -794,7 +834,7 @@ def test_monthly_usage_aggregation_isolated_by_workspace_and_period(
 
     assert response.status_code == 200
     data = response.json()
-    assert data["requests_used"] == 2
+    assert data["requests_used"] == 1
     assert data["successful_requests"] == 1
     assert data["failed_requests"] == 1
     assert data["input_tokens"] == 100

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -14,7 +14,6 @@ from tests.factories import (
     CreatedWorkspace,
     ProjectFactory,
     RegisteredUser,
-    UserFactory,
     WorkspaceFactory,
     WorkspaceMemberFactory,
 )
@@ -52,33 +51,32 @@ def test_project_plan_returns_a_structured_transient_draft(
     client: TestClient,
     workspace: CreatedWorkspace,
 ) -> None:
+    target = (date.today() + timedelta(days=60)).isoformat()
     response = client.post(
         "/api/v1/ai/project-plan",
         headers=workspace.owner.headers,
-        json=plan_payload(workspace.id, target_date="2026-09-01"),
+        json=plan_payload(workspace.id, target_date=target),
     )
 
     assert response.status_code == 200
     data = response.json()
-    assert set(data) == {"summary", "tasks", "milestones", "warnings"}
     assert data["summary"].startswith("A structured launch plan")
     assert len(data["tasks"]) == 7
-    assert len(data["milestones"]) == 3
-    assert data["tasks"][0] == {
-        "title": "Define launch scope",
-        "description": (
-            "Confirm the release objective, audience, constraints, and success "
-            "criteria."
-        ),
-        "priority": "high",
-        "status": "todo",
-        "suggested_due_date": "2026-08-18",
-        "milestone": "Planning",
-        "order": 1,
-        "depends_on": [],
-        "suggested_assignee_id": str(workspace.owner.id),
-    }
-    assert data["warnings"] == []
+    assert data["target_date"] == target
+    assert data["schedule"]["feasible"] is True
+    first = data["tasks"][0]
+    assert first["title"] == "Define launch scope"
+    assert first["milestone"] == "Planning complete"
+    assert first["estimated_hours"] > 0
+    assert first["suggested_assignee_id"] is None
+    milestone_names = {milestone["name"] for milestone in data["milestones"]}
+    assert {task["milestone"] for task in data["tasks"]} <= milestone_names
+    by_order = {task["order"]: task for task in data["tasks"]}
+    for task in data["tasks"]:
+        assert task["suggested_start_date"] <= task["suggested_due_date"]
+        assert task["suggested_due_date"] <= target
+        for order in task["depends_on"]:
+            assert by_order[order]["suggested_due_date"] <= task["suggested_start_date"]
 
 
 def test_viewer_cannot_consume_ai_generation(
@@ -276,21 +274,13 @@ def test_generation_does_not_create_or_mutate_resources(
     ) == project_snapshot
 
 
-def test_generated_assignees_are_limited_to_active_workspace_members(
+def test_generation_never_assigns_people_the_brief_does_not_name(
     client: TestClient,
     workspace: CreatedWorkspace,
     other_user: RegisteredUser,
-    user_factory: UserFactory,
     workspace_member_factory: WorkspaceMemberFactory,
 ) -> None:
     workspace_member_factory.create(workspace, other_user)
-    outsider = user_factory.create()
-    inactive_member = user_factory.create()
-    workspace_member_factory.create(workspace, inactive_member)
-    user_factory.set_active(inactive_member, is_active=False)
-    deleted_member = user_factory.create()
-    workspace_member_factory.create(workspace, deleted_member)
-    user_factory.delete(deleted_member)
 
     response = client.post(
         "/api/v1/ai/project-plan",
@@ -299,8 +289,6 @@ def test_generated_assignees_are_limited_to_active_workspace_members(
     )
 
     assert response.status_code == 200
-    suggested_ids = {task["suggested_assignee_id"] for task in response.json()["tasks"]}
-    assert suggested_ids == {str(workspace.owner.id), str(other_user.id)}
-    assert str(outsider.id) not in suggested_ids
-    assert str(inactive_member.id) not in suggested_ids
-    assert str(deleted_member.id) not in suggested_ids
+    assert {task["suggested_assignee_id"] for task in response.json()["tasks"]} == {
+        None
+    }

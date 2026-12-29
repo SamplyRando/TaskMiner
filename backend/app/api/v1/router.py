@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     comments,
     dashboard,
     notifications,
+    product_events,
     projects,
     task_assignment,
     tasks,
@@ -34,6 +35,11 @@ api_router.include_router(
     dashboard.router,
     prefix="/dashboard",
     tags=["dashboard"],
+)
+api_router.include_router(
+    product_events.router,
+    prefix="/product-events",
+    tags=["product-events"],
 )
 api_router.include_router(users.router, prefix="/users", tags=["users"])
 api_router.include_router(

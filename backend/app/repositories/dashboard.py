@@ -389,7 +389,7 @@ class DashboardRepository:
                 func.count(Task.id)
                 .filter(
                     ProjectTaskStatus.is_completed.is_(False),
-                    Task.due_date < now,
+                    Task.due_date < today_start,
                 )
                 .label("overdue"),
                 func.count(Task.id)

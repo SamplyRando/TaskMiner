@@ -7,7 +7,9 @@ from app.core.events import (
     publish,
 )
 from app.models.project import Project
+from app.models.project_milestone import ProjectMilestone
 from app.models.project_task_status import ProjectTaskStatus
+from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.repositories.project import ProjectRepository
@@ -17,6 +19,8 @@ from app.schemas.pagination import PaginatedResponse
 from app.schemas.project import (
     ProjectCreate,
     ProjectListParams,
+    ProjectMilestoneCreate,
+    ProjectMilestoneUpdate,
     ProjectRead,
     ProjectUpdate,
     ProjectTaskStatusCreate,
@@ -24,13 +28,14 @@ from app.schemas.project import (
     ProjectTaskStatusUpdate,
 )
 from app.schemas.project_template import ProjectTemplate
-from app.schemas.task import TaskCreate
+from app.schemas.task import TaskCreate, TaskSubtaskWrite
 from app.schemas.workspace import WorkspaceCreate
 from app.services.permission import PermissionService
 from app.services.subscription import SubscriptionService
+from app.services.workspace import DEFAULT_WORKSPACE_NAME
 
 
-DEFAULT_WORKSPACE_NAME = "My Workspace"
+MAX_PROJECT_MILESTONES = 50
 
 
 class ProjectNotFoundError(Exception):
@@ -51,6 +56,14 @@ class ProjectStatusInUseError(Exception):
 
 class ProjectStatusInvariantError(Exception):
     """Raised when a workflow change would remove its completed semantic."""
+
+
+class ProjectMilestoneNotFoundError(Exception):
+    """Raised when a milestone is not part of the selected project."""
+
+
+class ProjectMilestoneLimitError(Exception):
+    """Raised when a project already has the maximum number of milestones."""
 
 
 class ProjectService:
@@ -149,10 +162,93 @@ class ProjectService:
     ) -> PaginatedResponse[ProjectRead]:
         projects, total = self.repository.list_for_user(owner, params)
         return PaginatedResponse[ProjectRead](
-            items=[ProjectRead.model_validate(project) for project in projects],
+            items=self.read_many(projects),
             total=total,
             skip=params.skip,
             limit=params.limit,
+        )
+
+    def read_many(self, projects: list[Project]) -> list[ProjectRead]:
+        """Serialize projects with their task progress in one extra query."""
+
+        counts = self.repository.count_tasks([project.id for project in projects])
+        items: list[ProjectRead] = []
+        for project in projects:
+            total, completed = counts.get(project.id, (0, 0))
+            items.append(
+                ProjectRead.model_validate(project).model_copy(
+                    update={
+                        "task_count": total,
+                        "completed_task_count": completed,
+                    }
+                )
+            )
+        return items
+
+    def read(self, project: Project) -> ProjectRead:
+        return self.read_many([project])[0]
+
+    def add_milestone(
+        self,
+        actor: User,
+        project_id: UUID,
+        data: ProjectMilestoneCreate,
+    ) -> ProjectMilestone:
+        project = self._managed_project(actor, project_id)
+        if len(project.milestones) >= MAX_PROJECT_MILESTONES:
+            raise ProjectMilestoneLimitError
+        milestone = self.repository.add_milestone(project, data)
+        self._publish_structure_event(actor, project, "milestone_added")
+        return milestone
+
+    def update_milestone(
+        self,
+        actor: User,
+        project_id: UUID,
+        milestone_id: UUID,
+        data: ProjectMilestoneUpdate,
+    ) -> ProjectMilestone:
+        project = self._managed_project(actor, project_id)
+        milestone = self.repository.update_milestone(
+            self._milestone(project, milestone_id),
+            data,
+        )
+        self._publish_structure_event(actor, project, "milestone_updated")
+        return milestone
+
+    def delete_milestone(
+        self,
+        actor: User,
+        project_id: UUID,
+        milestone_id: UUID,
+    ) -> None:
+        """Remove a milestone; its tasks stay in the project, unattached."""
+
+        project = self._managed_project(actor, project_id)
+        self.repository.delete_milestone(
+            project,
+            self._milestone(project, milestone_id),
+        )
+        self._publish_structure_event(actor, project, "milestone_deleted")
+
+    @staticmethod
+    def _milestone(project: Project, milestone_id: UUID) -> ProjectMilestone:
+        for milestone in project.milestones:
+            if milestone.id == milestone_id:
+                return milestone
+        raise ProjectMilestoneNotFoundError
+
+    @staticmethod
+    def _publish_structure_event(actor: User, project: Project, action: str) -> None:
+        publish(
+            DomainEvent(
+                event_type=ActivityEventType.PROJECT_UPDATED,
+                resource_type=ActivityResourceType.PROJECT,
+                workspace_id=project.workspace_id,
+                resource_id=project.id,
+                actor_id=actor.id,
+                metadata={"source": "project_structure", "action": action},
+            )
         )
 
     def get_project(self, owner: User, project_id: UUID) -> Project:
@@ -290,12 +386,29 @@ class ProjectService:
                     name=f"{source.name[:247].rstrip()} (copie)",
                     description=source.description,
                     due_date=source.due_date,
+                    start_date=source.start_date,
+                    objectives=source.objectives,
                 ),
                 commit=False,
                 statuses=statuses,
             )
-            for task in self.task_repository.list_by_project(source):
-                self.task_repository.create(
+            milestone_ids = {
+                item.id: self.repository.add_milestone(
+                    duplicate,
+                    ProjectMilestoneCreate(
+                        name=item.name,
+                        phase=item.phase,
+                        description=item.description,
+                        due_date=item.due_date,
+                    ),
+                    commit=False,
+                ).id
+                for item in source.milestones
+            }
+            source_tasks = self.task_repository.list_by_project(source)
+            copies: dict[UUID, Task] = {}
+            for task in source_tasks:
+                copies[task.id] = self.task_repository.create(
                     duplicate,
                     TaskCreate(
                         title=task.title,
@@ -303,9 +416,24 @@ class ProjectService:
                         status=task.status,
                         priority=task.priority,
                         due_date=task.due_date,
+                        start_date=task.start_date,
+                        estimated_hours=task.estimated_hours,
+                        milestone_id=(
+                            milestone_ids[task.milestone_id]
+                            if task.milestone_id is not None
+                            else None
+                        ),
+                        subtasks=[
+                            TaskSubtaskWrite(title=item.title, is_done=item.is_done)
+                            for item in task.subtasks
+                        ],
                     ),
                     commit=False,
                 )
+            for task in source_tasks:
+                copies[task.id].prerequisites = [
+                    copies[dependency.id] for dependency in task.dependencies
+                ]
             self.repository.commit()
         except Exception:
             self.repository.rollback()
@@ -317,12 +445,26 @@ class ProjectService:
 
     def export_template(self, actor: User, project_id: UUID) -> ProjectTemplate:
         project = self.get_project(actor, project_id)
+        tasks = self.task_repository.list_by_project(project)
+        task_indexes = {task.id: index for index, task in enumerate(tasks)}
+        milestone_indexes = {
+            item.id: index for index, item in enumerate(project.milestones)
+        }
         return ProjectTemplate.model_validate(
             {
                 "format": "taskminer-project-template",
-                "version": 1,
+                "version": 2,
                 "name": project.name,
                 "description": project.description,
+                "objectives": project.objectives,
+                "milestones": [
+                    {
+                        "name": item.name,
+                        "phase": item.phase,
+                        "description": item.description,
+                    }
+                    for item in project.milestones
+                ],
                 "statuses": [
                     {
                         "key": status.key,
@@ -338,8 +480,18 @@ class ProjectService:
                         "description": task.description,
                         "priority": task.priority,
                         "status": task.status,
+                        "estimated_hours": task.estimated_hours,
+                        "subtasks": [item.title for item in task.subtasks],
+                        "milestone": (
+                            milestone_indexes[task.milestone_id]
+                            if task.milestone_id is not None
+                            else None
+                        ),
+                        "depends_on": [
+                            task_indexes[item.id] for item in task.dependencies
+                        ],
                     }
-                    for task in self.task_repository.list_by_project(project)
+                    for task in tasks
                 ],
             }
         )
@@ -362,11 +514,23 @@ class ProjectService:
         try:
             project = self.repository.create(
                 workspace,
-                ProjectCreate(name=template.name, description=template.description),
+                ProjectCreate(
+                    name=template.name,
+                    description=template.description,
+                    objectives=template.objectives,
+                ),
                 commit=False,
                 statuses=statuses,
             )
-            for item in template.tasks:
+            milestones = [
+                self.repository.add_milestone(
+                    project,
+                    ProjectMilestoneCreate(**milestone.model_dump()),
+                    commit=False,
+                )
+                for milestone in template.milestones
+            ]
+            tasks = [
                 self.task_repository.create(
                     project,
                     TaskCreate(
@@ -374,9 +538,24 @@ class ProjectService:
                         description=item.description,
                         priority=item.priority,
                         status=item.status,
+                        estimated_hours=item.estimated_hours,
+                        milestone_id=(
+                            milestones[item.milestone].id
+                            if item.milestone is not None
+                            else None
+                        ),
+                        subtasks=[
+                            TaskSubtaskWrite(title=title) for title in item.subtasks
+                        ],
                     ),
                     commit=False,
                 )
+                for item in template.tasks
+            ]
+            for task, item in zip(tasks, template.tasks, strict=True):
+                task.prerequisites = [
+                    tasks[index] for index in sorted(set(item.depends_on))
+                ]
             self.repository.commit()
         except Exception:
             self.repository.rollback()

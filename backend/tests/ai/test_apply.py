@@ -465,11 +465,7 @@ def test_member_removed_between_generation_and_apply_is_rejected_atomically(
         },
     )
     assert generation.status_code == 200
-    suggestion = next(
-        task
-        for task in generation.json()["tasks"]
-        if task["suggested_assignee_id"] == str(other_user.id)
-    )
+    suggestion = generation.json()["tasks"][0]
     user_factory.set_active(other_user, is_active=False)
     payload = apply_payload(
         workspace.id,

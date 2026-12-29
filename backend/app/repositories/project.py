@@ -11,12 +11,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.project import Project
+from app.models.project_milestone import ProjectMilestone
 from app.models.project_task_status import ProjectTaskStatus
 from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_member import WorkspaceMember
-from app.schemas.project import ProjectCreate, ProjectListParams, ProjectUpdate
+from app.schemas.project import (
+    ProjectCreate,
+    ProjectListParams,
+    ProjectMilestoneCreate,
+    ProjectMilestoneUpdate,
+    ProjectUpdate,
+)
 
 
 class ProjectRepository:
@@ -37,6 +44,8 @@ class ProjectRepository:
             name=data.name,
             description=data.description,
             due_date=data.due_date,
+            start_date=data.start_date,
+            objectives=list(data.objectives),
             workspace_id=workspace.id,
         )
         self.session.add(project)
@@ -237,7 +246,7 @@ class ProjectRepository:
 
     def update(self, project: Project, data: ProjectUpdate) -> Project:
         updates = data.model_dump(exclude_unset=True)
-        for field in ("name", "description", "due_date"):
+        for field in ("name", "description", "due_date", "start_date", "objectives"):
             if field in updates:
                 setattr(project, field, updates[field])
 
@@ -258,6 +267,63 @@ class ProjectRepository:
         except SQLAlchemyError:
             self.session.rollback()
             raise
+
+    def count_tasks(
+        self,
+        project_ids: builtins.list[UUID],
+    ) -> dict[UUID, tuple[int, int]]:
+        """Return (total, completed) active task counts keyed by project."""
+
+        if not project_ids:
+            return {}
+        rows = self.session.execute(
+            select(
+                Task.project_id,
+                func.count(Task.id),
+                func.count(Task.id).filter(ProjectTaskStatus.is_completed.is_(True)),
+            )
+            .join(
+                ProjectTaskStatus,
+                (ProjectTaskStatus.project_id == Task.project_id)
+                & (ProjectTaskStatus.key == Task.status),
+            )
+            .where(Task.project_id.in_(project_ids), Task.deleted_at.is_(None))
+            .group_by(Task.project_id)
+        ).all()
+        return {row[0]: (row[1], row[2]) for row in rows}
+
+    def add_milestone(
+        self,
+        project: Project,
+        data: ProjectMilestoneCreate,
+        *,
+        commit: bool = True,
+    ) -> ProjectMilestone:
+        milestone = ProjectMilestone(
+            **data.model_dump(),
+            position=max((item.position for item in project.milestones), default=-1)
+            + 1,
+        )
+        project.milestones.append(milestone)
+        if commit:
+            self._commit()
+        else:
+            self.session.flush()
+        return milestone
+
+    def update_milestone(
+        self,
+        milestone: ProjectMilestone,
+        data: ProjectMilestoneUpdate,
+    ) -> ProjectMilestone:
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(milestone, field, value)
+        self._commit()
+        return milestone
+
+    def delete_milestone(self, project: Project, milestone: ProjectMilestone) -> None:
+        project.milestones.remove(milestone)
+        self._commit()
 
     def add_status(
         self,

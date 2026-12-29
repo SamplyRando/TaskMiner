@@ -220,9 +220,9 @@ def test_change_generation_uses_current_server_context_without_writes(
     data = response.json()
     assert data["project_id"] == str(project.id)
     assert [change["task_title"] for change in data["changes"]] == [
-        "Préparer la documentation",
-        "API payments",
         "API authentication",
+        "API payments",
+        "Préparer la documentation",
     ]
     assert len(data["changes"]) == 3
     database_session.expire_all()

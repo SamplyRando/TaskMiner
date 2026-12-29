@@ -19,6 +19,7 @@ from app.ai.provider import (
     AIProviderResponseError,
     AIProviderTimeoutError,
 )
+from app.ai.scheduler import DependencyCycleError
 from app.ai.schemas import (
     AICapabilitiesResponse,
     AIApplyProjectChangePlanRequest,
@@ -29,6 +30,8 @@ from app.ai.schemas import (
     AIProjectChangePlanResponse,
     AIProjectPlanRequest,
     AIProjectPlanResponse,
+    AIScheduleRequest,
+    AIScheduleResponse,
     AIWorkspaceUsageResponse,
 )
 from app.ai.service import AIProjectNotFoundError
@@ -256,6 +259,31 @@ def apply_project_plan(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Status does not belong to this project.",
+        ) from exc
+
+
+@router.post("/project-plan/schedule", response_model=AIScheduleResponse)
+def schedule_project_plan(
+    data: AIScheduleRequest,
+    current_user: CurrentUserDep,
+    service: AIServiceDep,
+) -> AIScheduleResponse:
+    try:
+        return service.schedule_plan(current_user, data)
+    except WorkspaceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workspace not found.",
+        ) from exc
+    except PermissionDeniedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions.",
+        ) from exc
+    except DependencyCycleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Task dependencies must not contain a cycle.",
         ) from exc
 
 

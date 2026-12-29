@@ -15,11 +15,14 @@ from app.models.notification import (
     NotificationType,
 )
 from app.models.project import Project
+from app.models.product_event import ProductEvent
+from app.models.project_milestone import ProjectMilestone
 from app.models.project_task_status import ProjectTaskStatus
 from app.models.reminder_delivery import ReminderDelivery
 from app.models.request_rate_limit_bucket import RequestRateLimitBucket
 from app.models.stripe_webhook_event import StripeWebhookEvent
 from app.models.task import Task, TaskPriority, TaskStatus
+from app.models.task_structure import TaskDependency, TaskSubtask
 from app.models.user import User
 from app.models.user_preference import UserAccent, UserMotion, UserPreference, UserTheme
 from app.models.workspace import Workspace
@@ -46,14 +49,18 @@ __all__ = [
     "Notification",
     "NotificationEntityType",
     "NotificationType",
+    "ProductEvent",
     "Project",
+    "ProjectMilestone",
     "ProjectTaskStatus",
     "ReminderDelivery",
     "RequestRateLimitBucket",
     "StripeWebhookEvent",
     "Task",
+    "TaskDependency",
     "TaskPriority",
     "TaskStatus",
+    "TaskSubtask",
     "User",
     "UserAccent",
     "UserMotion",

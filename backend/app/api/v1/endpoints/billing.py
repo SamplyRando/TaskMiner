@@ -1,3 +1,4 @@
+from hashlib import sha256
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
@@ -19,6 +20,7 @@ from app.schemas.billing import (
     BillingPortalRead,
     BillingWebhookRead,
 )
+from app.services.product_event import record_product_event
 from app.services.permission import PermissionDeniedError
 from app.services.workspace import WorkspaceNotFoundError
 
@@ -79,6 +81,11 @@ def create_checkout_session(
                 "message": "Billing is temporarily unavailable. Please try again.",
             },
         ) from exc
+    record_product_event(
+        "checkout_started",
+        user_id=current_user.id,
+        dedupe_key=sha256(redirect.url.encode()).hexdigest(),
+    )
     return BillingCheckoutRead(checkout_url=redirect.url)
 
 
@@ -167,6 +174,14 @@ async def stripe_webhook(
                 "message": "Billing synchronization is temporarily unavailable.",
             },
         ) from exc
+    activation = service.activated_subscription(event)
+    if activation is not None:
+        owner_id, subscription_id = activation
+        record_product_event(
+            "subscription_activated",
+            user_id=owner_id,
+            dedupe_key=subscription_id,
+        )
     return BillingWebhookRead(
         duplicate=result.duplicate,
         handled=result.handled,

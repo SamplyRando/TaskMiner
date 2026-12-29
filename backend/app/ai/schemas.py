@@ -1,10 +1,18 @@
 from datetime import date, datetime
 import hashlib
 import json
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.models.task import TaskPriority, TaskStatus
 from app.models.workspace_member import WorkspaceMemberRole
@@ -52,6 +60,27 @@ class AIProjectPlanRequest(BaseModel):
     project_id: UUID | None = None
     prompt: str = Field(min_length=10, max_length=5_000)
     target_date: date | None = None
+    start_date: date | None = None
+    timezone: str = Field(default="Europe/Paris", max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise ValueError("timezone must be a valid IANA name") from exc
+        return value
+
+    @model_validator(mode="after")
+    def coherent_dates(self) -> Self:
+        if (
+            self.start_date is not None
+            and self.target_date is not None
+            and self.start_date > self.target_date
+        ):
+            raise ValueError("start_date must not be after target_date")
+        return self
 
     @field_validator("prompt", mode="before")
     @classmethod
@@ -59,6 +88,16 @@ class AIProjectPlanRequest(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+
+ShortText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
+]
+LongText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+]
 
 
 class AIGeneratedTask(BaseModel):
@@ -93,12 +132,34 @@ class AIGeneratedTask(BaseModel):
     suggested_due_date: date | None = Field(
         default=None,
         description=(
-            "An absolute due date only when justified by the supplied target date "
-            "or authoritative context; otherwise null. Relative timing belongs in "
-            "the task description."
+            "Null, unless the brief itself fixes this task on a precise calendar "
+            "day. TaskMiner computes every other date from estimates and "
+            "dependencies."
         ),
     )
-    milestone: str | None = Field(default=None, max_length=255)
+    suggested_start_date: date | None = Field(
+        default=None,
+        description="Always null: TaskMiner computes it.",
+    )
+    estimated_hours: int | None = Field(
+        default=None,
+        ge=1,
+        le=2_000,
+        description="Realistic effort in working hours for one person.",
+    )
+    subtasks: list[ShortText] = Field(
+        default_factory=list,
+        max_length=10,
+        description=(
+            "Two to six concrete checklist steps when the task has several parts; "
+            "otherwise empty."
+        ),
+    )
+    milestone: str | None = Field(
+        default=None,
+        max_length=255,
+        description="Exact name of the milestone that closes this task's phase.",
+    )
     order: int = Field(ge=1)
     depends_on: list[int] = Field(default_factory=list)
     suggested_assignee_id: UUID | None = Field(
@@ -125,10 +186,12 @@ class AIProjectPlanningContext(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    workspace_name: str | None = Field(default=None, min_length=1, max_length=255)
     project_name: str | None = Field(default=None, min_length=1, max_length=255)
     project_description: str | None = Field(default=None, max_length=5_000)
     assignable_members: list[AIWorkspaceMemberContext]
+    today: date | None = None
+    team_size: int = Field(default=1, ge=1)
+    previous_attempt_error: str | None = Field(default=None, max_length=100)
 
 
 class AIGeneratedMilestone(BaseModel):
@@ -136,17 +199,74 @@ class AIGeneratedMilestone(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=255)
-    description: str | None = Field(default=None, max_length=5_000)
-    suggested_due_date: date | None = None
+    name: str = Field(
+        min_length=1,
+        max_length=255,
+        description="Verifiable outcome that closes the phase.",
+    )
+    phase: str | None = Field(
+        default=None,
+        max_length=255,
+        description="Short name of the project phase closed by this milestone.",
+    )
+    description: str | None = Field(default=None, max_length=2_000)
+    suggested_due_date: date | None = Field(
+        default=None,
+        description="Always null: TaskMiner computes it.",
+    )
     order: int = Field(ge=1)
 
 
-class AIProjectPlanResponse(BaseModel):
-    """Structured, non-persisted plan proposed by an AI provider."""
+class AIPlanSchedule(BaseModel):
+    """Deterministic feasibility assessment computed by TaskMiner."""
 
     model_config = ConfigDict(extra="forbid")
 
+    start_date: date
+    end_date: date
+    requested_target_date: date | None
+    suggested_target_date: date | None
+    feasible: bool
+    working_days_needed: int = Field(ge=1)
+    working_days_available: int | None = Field(ge=0)
+    total_estimated_hours: int = Field(ge=1)
+    team_size: int = Field(ge=1)
+
+
+class AIProjectPlanDraft(BaseModel):
+    """Untrusted structure proposed by an AI provider."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(
+        default=None,
+        max_length=120,
+        description="Short, specific project name in the user's language.",
+    )
+    objectives: list[LongText] = Field(
+        default_factory=list,
+        max_length=6,
+        description="Outcomes the project must reach, grounded in the brief.",
+    )
+    start_date: date | None = Field(
+        default=None,
+        description="Start day only if the brief states one; otherwise null.",
+    )
+    target_date: date | None = Field(
+        default=None,
+        description=(
+            "Delivery day only if the brief states one, absolute or relative to "
+            "today; otherwise null."
+        ),
+    )
+    questions: list[LongText] = Field(
+        default_factory=list,
+        max_length=5,
+        description=(
+            "Facts missing from the brief whose answer would materially change the "
+            "plan, phrased as short questions."
+        ),
+    )
     summary: str = Field(min_length=1, max_length=2_000)
     tasks: list[AIGeneratedTask]
     milestones: list[AIGeneratedMilestone]
@@ -160,6 +280,69 @@ class AIProjectPlanResponse(BaseModel):
     )
 
 
+class AIProjectPlanResponse(AIProjectPlanDraft):
+    """Coherent, dated and non-persisted plan returned for user review."""
+
+    schedule: AIPlanSchedule | None = None
+
+
+class AIScheduleTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order: int = Field(ge=1)
+    estimated_hours: int | None = Field(default=None, ge=1, le=2_000)
+    depends_on: list[int] = Field(default_factory=list, max_length=50)
+
+
+class AIScheduleRequest(BaseModel):
+    """Recompute dates of a reviewed draft without any AI request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_id: UUID
+    start_date: date
+    target_date: date | None = None
+    tasks: list[AIScheduleTask] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def validate_references(self) -> Self:
+        orders = [task.order for task in self.tasks]
+        if len(orders) != len(set(orders)):
+            raise ValueError("task order values must be unique")
+        for task in self.tasks:
+            if task.order in task.depends_on:
+                raise ValueError("a task cannot depend on itself")
+            if not set(task.depends_on) <= set(orders):
+                raise ValueError("depends_on must reference a supplied task")
+        return self
+
+
+class AIScheduledTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order: int
+    start_date: date
+    due_date: date
+
+
+class AIScheduleResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tasks: list[AIScheduledTask]
+    schedule: AIPlanSchedule
+
+
+class AIApprovedMilestone(BaseModel):
+    """One user-reviewed milestone, referenced by name from approved tasks."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=255)
+    phase: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=2_000)
+    due_date: datetime | None = None
+
+
 class AIApprovedTask(TaskCreate):
     """One user-reviewed task accepted for persistence."""
 
@@ -168,6 +351,12 @@ class AIApprovedTask(TaskCreate):
     assigned_user_id: UUID | None = None
     milestone: str | None = Field(default=None, max_length=255)
     depends_on: list[int] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def reject_persisted_references(self) -> Self:
+        if self.milestone_id is not None or self.dependency_ids:
+            raise ValueError("a draft task references milestone and depends_on only")
+        return self
 
 
 class AIApplyProjectPlanRequest(BaseModel):
@@ -179,6 +368,7 @@ class AIApplyProjectPlanRequest(BaseModel):
     project_id: UUID | None = None
     project: ProjectCreate | None = None
     tasks: list[AIApprovedTask] = Field(min_length=1, max_length=50)
+    milestones: list[AIApprovedMilestone] = Field(default_factory=list, max_length=50)
     source_task_count: int = Field(ge=1, le=50)
     idempotency_key: UUID
 
@@ -190,6 +380,10 @@ class AIApplyProjectPlanRequest(BaseModel):
             raise ValueError("project must be omitted when project_id is provided")
         if self.source_task_count < len(self.tasks):
             raise ValueError("source_task_count cannot be smaller than tasks")
+
+        milestone_names = [milestone.name for milestone in self.milestones]
+        if len(milestone_names) != len(set(milestone_names)):
+            raise ValueError("milestone names must be unique")
 
         source_orders = [task.source_order for task in self.tasks]
         if len(source_orders) != len(set(source_orders)):
@@ -244,6 +438,8 @@ class AIApplyProjectPlanResponse(BaseModel):
     created_project: bool
     created_task_ids: list[UUID]
     created_task_count: int = Field(ge=0)
+    created_milestone_count: int = Field(default=0, ge=0)
+    created_dependency_count: int = Field(default=0, ge=0)
     created_assignment_count: int = Field(ge=0)
     skipped_task_count: int = Field(ge=0)
     idempotent_replay: bool

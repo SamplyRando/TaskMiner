@@ -212,6 +212,20 @@ class BillingService:
             raise
         return BillingWebhookResult(duplicate=False, handled=handled)
 
+    def activated_subscription(self, event: BillingEvent) -> tuple[UUID, str] | None:
+        """Return (owner, Stripe subscription) once Pro is really active."""
+
+        if event.subscription_id is None:
+            return None
+        subscription = self.repository.get_by_subscription_id(event.subscription_id)
+        if (
+            subscription is None
+            or subscription.plan_code != PlanCode.PRO
+            or subscription.status != SubscriptionStatus.ACTIVE
+        ):
+            return None
+        return subscription.workspace.owner_id, event.subscription_id
+
     def _apply_event(self, event: BillingEvent) -> bool:
         if event.event_type not in SUPPORTED_STRIPE_EVENTS:
             return False
