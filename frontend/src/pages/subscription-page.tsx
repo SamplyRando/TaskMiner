@@ -179,7 +179,10 @@ export function SubscriptionPage() {
         workspaceName={activeWorkspace.name}
       />
 
-      {subscription.data && !isPro && !isActivating ? (
+      {subscription.data &&
+      !isPro &&
+      !isActivating &&
+      subscription.data.status !== "past_due" ? (
         <section aria-labelledby="plan-comparison-title" className="space-y-3">
           <h2 className="text-section-title" id="plan-comparison-title">
             Quand passer à Pro ?

@@ -176,7 +176,7 @@ export function WorkspacePlanCard({
         )}
       </CardHeader>
       {isPro && billingPeriodMessage ? (
-        <p className="text-muted-foreground -mt-3 px-6 text-sm">
+        <p className="text-muted-foreground -mt-3 mb-4 px-6 text-sm">
           {billingPeriodMessage}
         </p>
       ) : null}
@@ -193,12 +193,12 @@ export function WorkspacePlanCard({
         </p>
       ) : null}
       {!data.billing_enabled && canManageBilling ? (
-        <p className="text-muted-foreground -mt-3 px-6 text-sm">
+        <p className="text-muted-foreground -mt-3 mb-4 px-6 text-sm">
           Le paiement en ligne est momentanément indisponible.
         </p>
       ) : null}
       {billingError ? (
-        <p className="text-destructive -mt-3 px-6 text-sm" role="alert">
+        <p className="text-destructive -mt-3 mb-4 px-6 text-sm" role="alert">
           {billingError}
         </p>
       ) : null}
