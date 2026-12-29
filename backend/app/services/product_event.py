@@ -108,15 +108,16 @@ class ProductEventListener:
                 user_id=user_id,
                 dedupe_key=str(user_id),
             )
-        elif event.event_type == ActivityEventType.TASK_UPDATED and "status" in (
-            event.new_values or {}
+        elif (
+            event.event_type == ActivityEventType.TASK_UPDATED
+            and "status" in (event.new_values or {})
+            and self._is_completed(event.resource_id)
         ):
-            if self._is_completed(event.resource_id):
-                record_product_event(
-                    "first_task_completed",
-                    user_id=user_id,
-                    dedupe_key=str(user_id),
-                )
+            record_product_event(
+                "first_task_completed",
+                user_id=user_id,
+                dedupe_key=str(user_id),
+            )
 
     @staticmethod
     def _is_completed(task_id: UUID) -> bool:
