@@ -11,6 +11,7 @@ import { useForm, useWatch } from "react-hook-form";
 
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -104,6 +105,7 @@ export function AIProjectPlan({
     "",
   );
   const { schedule } = plan;
+  const skippedHolidays = schedule?.holidays ?? [];
   const alternative = schedule?.suggested_target_date ?? null;
   const isTooTight =
     schedule !== null &&
@@ -133,7 +135,7 @@ export function AIProjectPlan({
     const current = form.getValues();
     try {
       const response = await schedulePlan.mutateAsync(
-        buildScheduleRequest(current, draft.workspaceId, nextTarget),
+        buildScheduleRequest(current, draft, nextTarget),
       );
       form.reset(applySchedule(current, response), { keepDefaultValues: true });
       saveSchedule(response.schedule);
@@ -393,6 +395,20 @@ export function AIProjectPlan({
             {errors.targetDate.message}
           </p>
         ) : null}
+        <label className="text-muted-foreground mt-3 flex w-fit cursor-pointer items-start gap-2.5 text-sm leading-6">
+          <Checkbox
+            className="mt-1"
+            {...form.register("skipsHolidays", {
+              onChange: () => void reschedule(form.getValues("targetDate")),
+            })}
+          />
+          <span>
+            Éviter les jours fériés français
+            {skippedHolidays.length > 0
+              ? ` (${skippedHolidays.map((day) => formatCalendarDay(day, "short")).join(", ")})`
+              : ""}
+          </span>
+        </label>
         <div className="mt-3 empty:hidden">
           <FormError error={schedulePlan.error} />
         </div>

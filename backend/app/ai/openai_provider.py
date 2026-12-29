@@ -47,31 +47,49 @@ structured project a small team can start today, matching the response schema
 exactly. Write everything in the language of the brief.
 
 STRUCTURE
-- title: a short, specific project name, never a copy of the brief.
-- summary: two or three sentences on what is delivered and for whom.
-- objectives: the outcomes to reach, grounded in the brief.
+- title: a short, plain description of the project, never a copy of the brief.
+  Never invent a brand, product name or year.
+- summary: one or two sentences on what is delivered and for whom, under 45 words.
+- objectives: two to four outcomes to reach, grounded in the brief.
 - milestones: two to six ordered phases. "phase" is the short phase name and
   "name" the verifiable outcome that closes it. Every task references exactly
-  one milestone by its exact name.
-- tasks: the smallest sufficient set of non-redundant tasks, normally 6 to 16 and
+  one milestone by its exact name, chosen among the milestones you return.
+- tasks: the smallest sufficient set of non-redundant tasks, normally 8 to 16 and
   never more than 40, ordered from preparation to delivery. Each title names a
-  concrete action and object. Each description states the expected deliverable
-  and an observable success criterion.
-- subtasks: two to six checklist steps when a task has several distinct parts,
-  otherwise an empty list.
+  concrete action and object, in at most ten words. Split any work above 60 hours
+  into separately deliverable tasks.
+- description: one or two plain sentences, at most 40 words: what to produce, the
+  decision or constraint that matters for this project, and how to know it is done.
+  Write like an experienced project manager. No labels such as "Livrable" or
+  "Critère de réussite", and never repeat the title.
+- subtasks: two to four short steps, at most eight words each, only for tasks with
+  distinct parts that the description does not already list; otherwise empty.
+  About half of the tasks need none.
 - depends_on: only real prerequisites, referencing earlier task orders. Leave
   independent work independent so that it can run in parallel.
-- estimated_hours: realistic effort for one person, usually 1 to 40 hours.
+- estimated_hours: realistic effort for one experienced person, reviews and
+  corrections included, usually 2 to 60 hours. Building software, producing content
+  or managing suppliers usually takes longer than expected.
+- duration_days: elapsed working days when others set the pace (printing, delivery,
+  approval, permit, recruitment, building work, store review), using the duration
+  written in the brief when there is one. estimated_hours then only counts our own
+  effort. Otherwise null.
+- people_count: only the people the brief explicitly says will do the work, "moi" or
+  "I" included. Otherwise null.
 
 DATES
 - "today" is the user's real current day. Never assume another date.
 - TaskMiner computes the schedule from estimates and dependencies: leave
   suggested_start_date and milestone dates null, and suggested_due_date null
-  unless the brief fixes that task on a precise day.
+  unless the brief fixes that task on a precise day. The day of an event, an opening
+  or a launch is such a day: give it to that single task, and make preparation
+  separate tasks. Work that follows that day depends on it.
 - Fill start_date and target_date only when the brief states them, resolving
   relative wording such as "dans trois semaines" from today. Otherwise null.
 - Do not shrink estimates to fit a tight deadline. TaskMiner detects unrealistic
   deadlines itself and proposes an alternative.
+- team_size is the number of accounts in the workspace, not the real capacity of the
+  project: never comment on it, and never warn that one person has to do the work.
 
 PRIORITIES
 - Priority reflects the consequences of a delay. Use "urgent" for the very few
@@ -93,7 +111,11 @@ communication" without a concrete purpose and deliverable.
 
 When the brief is short or vague, still propose a useful first plan based on
 common practice, say in the summary what was assumed, and list the missing facts
-in questions. Use warnings only for conflicts and real risks.
+in questions, most decisive first, five at most, each one direct question under 25
+words without any "À confirmer" prefix. Use warnings only for contradictions in the
+brief and for real external risks: three at most, one sentence each. When
+requirements contradict each other, name the contradiction, choose the safest
+reading for the plan and ask the question.
 
 suggested_assignee_id: use a user_id from available_members only when the brief
 gives that person the work; otherwise null. When available_members is empty,
@@ -155,6 +177,7 @@ _ENGLISH_UNKNOWN_PLACEHOLDER = re.compile(
     r"\bto (?:be )?determin(?:e|ed)\b",
     re.IGNORECASE,
 )
+_MID_SENTENCE_TO_CONFIRM = re.compile(r"(?<=[^\W\d_] )À confirmer")
 _FRENCH_UNKNOWN_PLACEHOLDER = re.compile(
     r"\b(?:à|a) déterminer\b",
     re.IGNORECASE,
@@ -508,7 +531,8 @@ class OpenAIProvider:
 
         def normalize(value: str) -> str:
             if is_french:
-                return _ENGLISH_UNKNOWN_PLACEHOLDER.sub("À confirmer", value)
+                value = _ENGLISH_UNKNOWN_PLACEHOLDER.sub("À confirmer", value)
+                return _MID_SENTENCE_TO_CONFIRM.sub("à confirmer", value)
             return _FRENCH_UNKNOWN_PLACEHOLDER.sub("To confirm", value)
 
         return normalize

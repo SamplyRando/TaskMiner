@@ -5,6 +5,7 @@ from time import monotonic
 from zoneinfo import ZoneInfo
 
 from app.ai.brief_dates import extract_brief_dates
+from app.ai.holidays import default_calendar
 from app.ai.planner import (
     DEFAULT_TASK_HOURS,
     PlanningWindow,
@@ -152,6 +153,9 @@ class AIService:
                     allowed_assignee_ids=frozenset(
                         member.user_id for member in context.assignable_members
                     ),
+                    holidays=(
+                        request.holiday_calendar or default_calendar(request.timezone)
+                    ),
                 )
                 return AIProviderResult(value=plan, usage=usage)
             except AIProviderResponseError as error:
@@ -179,7 +183,7 @@ class AIService:
             user,
             request.workspace_id,
         )
-        team_size = max(
+        team_size = request.team_size or max(
             1,
             len(self.member_repository.list_active_by_workspace(workspace)),
         )
@@ -189,12 +193,15 @@ class AIService:
                     order=task.order,
                     hours=task.estimated_hours or DEFAULT_TASK_HOURS,
                     depends_on=tuple(task.depends_on),
+                    fixed_due_date=task.fixed_due_date,
+                    duration_days=task.duration_days,
                 )
                 for task in request.tasks
             ],
             start=request.start_date,
             target=request.target_date,
             team_size=team_size,
+            holidays=request.holiday_calendar,
         )
         return AIScheduleResponse(
             tasks=[
@@ -208,6 +215,7 @@ class AIService:
                     task.estimated_hours or DEFAULT_TASK_HOURS for task in request.tasks
                 ),
                 team_size,
+                request.holiday_calendar,
             ),
         )
 

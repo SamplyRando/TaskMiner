@@ -60,6 +60,7 @@ export const aiPlanReviewDraftSchema = z.object({
   projectName: z.string(),
   projectDescription: z.string(),
   objectives: z.string(),
+  skipsHolidays: z.boolean(),
   startDate: z.string(),
   targetDate: z.string(),
   milestones: z.array(aiReviewedMilestoneSchema).max(50),

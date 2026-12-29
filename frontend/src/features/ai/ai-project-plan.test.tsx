@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -413,6 +413,68 @@ describe("AIProjectPlan review", () => {
         { depends_on: [], order: 1 },
         { depends_on: [1], order: 2 },
       ],
+    });
+  });
+
+  it("recomputes around holidays and keeps the event on the delivery day", async () => {
+    const user = userEvent.setup();
+    const schedule: AIPlanSchedule = {
+      end_date: "2026-08-14",
+      feasible: true,
+      holiday_calendar: "FR",
+      holidays: ["2026-07-14"],
+      requested_target_date: "2026-08-14",
+      start_date: "2026-07-13",
+      suggested_target_date: null,
+      team_size: 3,
+      total_estimated_hours: 63,
+      working_days_available: 24,
+      working_days_needed: 9,
+    };
+    mockedSchedule.mockResolvedValue({
+      schedule: { ...schedule, holiday_calendar: "none", holidays: [] },
+      tasks: [],
+    });
+    renderReview({
+      draft: {
+        ...draftFixture,
+        plan: {
+          ...draftFixture.plan,
+          fixed_dates: [
+            { due_date: "2026-07-20", order: 1 },
+            { due_date: "2026-08-14", order: 2 },
+          ],
+          schedule,
+          target_date: "2026-08-14",
+          tasks: draftFixture.plan.tasks.map((task) => ({
+            ...task,
+            duration_days: task.order === 1 ? 5 : null,
+          })),
+        },
+      },
+    });
+
+    const holidays = screen.getByRole("checkbox", {
+      name: /éviter les jours fériés français \(14 juil/i,
+    });
+    expect(holidays).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Livraison attendue"), {
+      target: { value: "2026-08-21" },
+    });
+    await user.click(holidays);
+
+    await waitFor(() => {
+      expect(mockedSchedule).toHaveBeenCalled();
+    });
+    expect(mockedSchedule.mock.lastCall?.[0]).toMatchObject({
+      holiday_calendar: "none",
+      target_date: "2026-08-21",
+      tasks: [
+        { duration_days: 5, fixed_due_date: "2026-07-20", order: 1 },
+        // The event follows the new delivery day.
+        { duration_days: null, fixed_due_date: "2026-08-21", order: 2 },
+      ],
+      team_size: 3,
     });
   });
 

@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.ai.holidays import HolidayCalendarCode
 from app.models.task import TaskPriority, TaskStatus
 from app.models.workspace_member import WorkspaceMemberRole
 from app.schemas.project import ProjectCreate
@@ -62,6 +63,8 @@ class AIProjectPlanRequest(BaseModel):
     target_date: date | None = None
     start_date: date | None = None
     timezone: str = Field(default="Europe/Paris", max_length=64)
+    # Null follows the user's timezone.
+    holiday_calendar: HolidayCalendarCode | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -147,6 +150,16 @@ class AIGeneratedTask(BaseModel):
         le=2_000,
         description="Realistic effort in working hours for one person.",
     )
+    duration_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=250,
+        description=(
+            "Elapsed working days when waiting for somebody else lasts longer than "
+            "the effort: printing, delivery, administrative approval, recruitment, "
+            "app store review. Otherwise null."
+        ),
+    )
     subtasks: list[ShortText] = Field(
         default_factory=list,
         max_length=10,
@@ -231,6 +244,17 @@ class AIPlanSchedule(BaseModel):
     working_days_available: int | None = Field(ge=0)
     total_estimated_hours: int = Field(ge=1)
     team_size: int = Field(ge=1)
+    holiday_calendar: HolidayCalendarCode = "none"
+    holidays: list[date] = Field(default_factory=list)
+
+
+class AIFixedDate(BaseModel):
+    """A day the brief imposes on one task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    order: int
+    due_date: date
 
 
 class AIProjectPlanDraft(BaseModel):
@@ -259,6 +283,15 @@ class AIProjectPlanDraft(BaseModel):
             "today; otherwise null."
         ),
     )
+    people_count: int | None = Field(
+        default=None,
+        ge=1,
+        le=50,
+        description=(
+            "Number of people the brief says will do the work, its author included; "
+            "null when the brief does not say."
+        ),
+    )
     questions: list[LongText] = Field(
         default_factory=list,
         max_length=5,
@@ -284,6 +317,7 @@ class AIProjectPlanResponse(AIProjectPlanDraft):
     """Coherent, dated and non-persisted plan returned for user review."""
 
     schedule: AIPlanSchedule | None = None
+    fixed_dates: list[AIFixedDate] = Field(default_factory=list)
 
 
 class AIScheduleTask(BaseModel):
@@ -292,6 +326,8 @@ class AIScheduleTask(BaseModel):
     order: int = Field(ge=1)
     estimated_hours: int | None = Field(default=None, ge=1, le=2_000)
     depends_on: list[int] = Field(default_factory=list, max_length=50)
+    duration_days: int | None = Field(default=None, ge=1, le=250)
+    fixed_due_date: date | None = None
 
 
 class AIScheduleRequest(BaseModel):
@@ -302,6 +338,8 @@ class AIScheduleRequest(BaseModel):
     workspace_id: UUID
     start_date: date
     target_date: date | None = None
+    team_size: int | None = Field(default=None, ge=1, le=50)
+    holiday_calendar: HolidayCalendarCode = "none"
     tasks: list[AIScheduleTask] = Field(min_length=1, max_length=50)
 
     @model_validator(mode="after")

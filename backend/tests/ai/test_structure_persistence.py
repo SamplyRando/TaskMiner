@@ -234,6 +234,27 @@ def test_rescheduling_a_draft_never_uses_ai_credits(
     assert response.status_code == 200
     assert response.json()["schedule"]["feasible"] is False
     assert response.json()["schedule"]["suggested_target_date"] == "2027-01-07"
+
+    response = client.post(
+        "/api/v1/ai/project-plan/schedule",
+        headers=workspace.owner.headers,
+        json={
+            "workspace_id": str(workspace.id),
+            "start_date": "2027-03-22",
+            "holiday_calendar": "FR",
+            "team_size": 2,
+            "tasks": [
+                {"order": 1, "estimated_hours": 7, "duration_days": 6},
+                {"order": 2, "estimated_hours": 7, "fixed_due_date": "2027-04-01"},
+            ],
+        },
+    )
+
+    # Easter Monday (29 March) is not worked.
+    assert response.json()["tasks"][0]["due_date"] == "2027-03-30"
+    assert response.json()["tasks"][1]["due_date"] == "2027-04-01"
+    assert response.json()["schedule"]["holidays"] == ["2027-03-29"]
+    assert response.json()["schedule"]["team_size"] == 2
     assert database_session.scalar(select(func.count(AIUsageEvent.id))) == 0
 
 

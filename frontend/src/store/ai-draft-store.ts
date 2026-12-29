@@ -50,7 +50,7 @@ export const useAIDraftStore = create<AIDraftState>()(
       name: "taskminer-ai-draft",
       partialize: ({ draft }) => ({ draft }),
       storage: createJSONStorage(() => sessionStorage),
-      version: 2,
+      version: 3,
       // A draft from an earlier format cannot be applied reliably.
       migrate: () => ({ draft: null }),
     },

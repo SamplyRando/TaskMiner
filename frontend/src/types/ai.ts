@@ -40,6 +40,8 @@ export type AIGeneratedTask = {
   suggested_start_date?: string | null;
   suggested_due_date: string | null;
   estimated_hours?: number | null;
+  /** Elapsed working days when others set the pace (printing, approval…). */
+  duration_days?: number | null;
   subtasks?: string[];
   milestone: string | null;
   order: number;
@@ -118,13 +120,25 @@ export type AIPlanSchedule = {
   working_days_available: number | null;
   total_estimated_hours: number;
   team_size: number;
+  holiday_calendar?: AIHolidayCalendar;
+  holidays?: string[];
 };
+
+export type AIHolidayCalendar = "FR" | "none";
 
 export type AIPlanScheduleRequest = {
   workspace_id: string;
   start_date: string;
   target_date: string | null;
-  tasks: { order: number; estimated_hours: number; depends_on: number[] }[];
+  team_size?: number;
+  holiday_calendar?: AIHolidayCalendar;
+  tasks: {
+    order: number;
+    estimated_hours: number;
+    depends_on: number[];
+    duration_days?: number | null;
+    fixed_due_date?: string | null;
+  }[];
 };
 
 export type AIPlanScheduleResponse = {
@@ -139,6 +153,8 @@ export type AIProjectPlanResponse = {
   target_date?: string | null;
   questions?: string[];
   schedule?: AIPlanSchedule | null;
+  /** Days the brief imposes on a task: an event, a launch, a validation. */
+  fixed_dates?: { order: number; due_date: string }[];
   summary: string;
   tasks: AIGeneratedTask[];
   milestones: AIGeneratedMilestone[];

@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 
 from app.ai.brief_dates import BriefDates
+from app.ai.holidays import easter_sunday, french_holidays
 from app.ai.planner import PlanningWindow, finalize_plan
 from app.ai.provider import AIProviderResponseError
 from app.ai.scheduler import (
@@ -244,7 +245,8 @@ def test_milestones_are_dated_by_their_last_task_and_accept_phase_names() -> Non
     assert [item.milestone for item in plan.tasks] == [
         "Périmètre validé",
         "Site en ligne",
-        None,
+        # An unknown name follows the nearest work instead of leaving the plan.
+        "Site en ligne",
     ]
     assert [item.name for item in plan.milestones] == [
         "Périmètre validé",
@@ -276,3 +278,154 @@ def test_unknown_assignees_are_dropped() -> None:
     plan = finalize([task(1, suggested_assignee_id=uuid4())])
 
     assert plan.tasks[0].suggested_assignee_id is None
+
+
+def test_french_holidays_are_known_without_any_service() -> None:
+    assert easter_sunday(2027) == date(2027, 3, 28)
+    assert easter_sunday(2030) == date(2030, 4, 21)
+    assert sorted(french_holidays(2027)) == [
+        date(2027, 1, 1),
+        date(2027, 3, 29),
+        date(2027, 5, 1),
+        date(2027, 5, 6),
+        date(2027, 5, 8),
+        date(2027, 5, 17),
+        date(2027, 7, 14),
+        date(2027, 8, 15),
+        date(2027, 11, 1),
+        date(2027, 11, 11),
+        date(2027, 12, 25),
+    ]
+
+
+def test_holidays_are_skipped_only_when_the_calendar_asks_for_it() -> None:
+    tasks = [SchedulableTask(1, 35)]
+    plain = build_schedule(tasks, start=TODAY, target=None, team_size=1)
+    french = build_schedule(tasks, start=TODAY, target=None, team_size=1, holidays="FR")
+
+    assert plain.end == date(2027, 1, 4)
+    assert french.end == date(2027, 1, 5)
+    assert french.holidays == (date(2027, 1, 1),)
+    assert plain.holidays == ()
+    assert working_days_between(TODAY, date(2027, 1, 4), "FR") == 4
+
+
+def test_a_fixed_day_does_not_squeeze_the_work_that_follows() -> None:
+    schedule = build_schedule(
+        [
+            SchedulableTask(1, 20),
+            SchedulableTask(2, 8, (1,), fixed_due_date=date(2027, 1, 29)),
+            SchedulableTask(3, 24, (2,)),
+            SchedulableTask(4, 6, (3,), duration_days=5),
+        ],
+        start=date(2027, 1, 4),
+        target=date(2027, 2, 26),
+        team_size=1,
+    )
+
+    assert schedule.feasible
+    assert schedule.tasks[2].start == schedule.tasks[2].due == date(2027, 1, 29)
+    assert schedule.tasks[3].start == date(2027, 2, 1)
+    assert working_days_between(schedule.tasks[3].start, schedule.tasks[3].due) >= 4
+    printing = schedule.tasks[4]
+    assert working_days_between(printing.start, printing.due) == 5
+
+
+def test_an_event_lasts_its_day_and_the_review_comes_after() -> None:
+    event = date(2027, 3, 18)
+    plan = finalize(
+        [
+            task(1, estimated_hours=20),
+            task(2, depends_on=[1], suggested_due_date=event, estimated_hours=10),
+            task(3, depends_on=[2]),
+        ],
+        # No deadline wording: the event itself is the target.
+        brief_dates=BriefDates(None, None, frozenset({event})),
+    )
+
+    assert plan.target_date == event
+    assert plan.schedule is not None and plan.schedule.feasible
+    assert plan.tasks[1].suggested_start_date == event
+    assert plan.tasks[1].suggested_due_date == event
+    assert plan.tasks[2].suggested_start_date is not None
+    assert plan.tasks[2].suggested_start_date > event
+    assert [(item.order, item.due_date) for item in plan.fixed_dates] == [(2, event)]
+
+
+def test_an_event_can_happen_on_a_weekend() -> None:
+    saturday = date(2027, 1, 16)
+    schedule = build_schedule(
+        [
+            SchedulableTask(1, 14),
+            SchedulableTask(2, 8, (1,), fixed_due_date=saturday),
+            SchedulableTask(3, 7, (2,)),
+        ],
+        start=TODAY,
+        target=saturday,
+        team_size=1,
+    )
+
+    assert schedule.feasible
+    assert schedule.tasks[2].start == schedule.tasks[2].due == saturday
+    assert schedule.tasks[3].start == date(2027, 1, 18)
+
+
+def test_a_fixed_day_that_cannot_be_met_is_explained() -> None:
+    imposed = date(2026, 12, 31)
+    plan = finalize(
+        [
+            task(1, estimated_hours=35),
+            task(2, "Valider les textes", depends_on=[1], suggested_due_date=imposed),
+        ],
+        target=date(2027, 3, 1),
+        brief_dates=BriefDates(None, None, frozenset({imposed})),
+    )
+
+    assert plan.tasks[1].suggested_due_date != imposed
+    assert any(
+        "« Valider les textes » est attendu le 31/12/2026" in item
+        for item in plan.warnings
+    )
+
+
+def test_waiting_keeps_nobody_busy() -> None:
+    schedule = build_schedule(
+        [
+            SchedulableTask(1, 7, duration_days=20),
+            SchedulableTask(2, 14),
+        ],
+        start=date(2027, 1, 4),
+        target=None,
+        team_size=1,
+    )
+
+    assert schedule.tasks[1].due == date(2027, 1, 29)
+    assert schedule.tasks[2].due == date(2027, 1, 6)
+    assert schedule.working_days_needed == 20
+
+
+def test_people_named_by_the_brief_work_in_parallel() -> None:
+    tasks = [task(order) for order in range(1, 5)]
+
+    assert finalize(tasks).schedule.team_size == 1  # type: ignore[union-attr]
+    plan = finalize(tasks, people_count=4)
+    assert plan.schedule is not None
+    assert plan.schedule.team_size == 4
+    assert plan.schedule.working_days_needed == 1
+
+
+def test_indirect_prerequisites_are_not_repeated() -> None:
+    plan = finalize(
+        [task(1), task(2, depends_on=[1]), task(3, depends_on=[1, 2])],
+    )
+
+    assert plan.tasks[2].depends_on == [2]
+
+
+def test_questions_lose_their_redundant_label() -> None:
+    plan = finalize(
+        [task(1)],
+        questions=["À confirmer : quel est le budget ?", "Qui valide ? À confirmer."],
+    )
+
+    assert plan.questions == ["Quel est le budget ?", "Qui valide ?"]

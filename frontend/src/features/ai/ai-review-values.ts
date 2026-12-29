@@ -30,6 +30,7 @@ export const buildReviewValues = (draft: AIDraft): AIPlanReviewValues => {
       draft.prompt.split(/[.!?\n]/, 1)[0]?.slice(0, 120),
       "Nouveau projet",
     ),
+    skipsHolidays: plan.schedule?.holiday_calendar === "FR",
     startDate: plan.schedule?.start_date ?? plan.start_date ?? getLocalToday(),
     targetDate: plan.schedule?.requested_target_date ?? plan.target_date ?? "",
     tasks: plan.tasks.map((task) => ({
@@ -73,16 +74,30 @@ const toHours = (value: string): number | null => {
 
 export const buildScheduleRequest = (
   values: AIPlanReviewValues,
-  workspaceId: string,
+  { plan, workspaceId }: AIDraft,
   targetDate: string,
 ): AIPlanScheduleRequest => {
   const { dependenciesOf, selected } = getSelection(values.tasks);
+  const durations = new Map(
+    plan.tasks.map((task) => [task.order, task.duration_days ?? null]),
+  );
+  // What happens on the delivery day (event, launch) follows that day.
+  const fixedDays = new Map(
+    (plan.fixed_dates ?? []).map(({ due_date: day, order }) => [
+      order,
+      day === plan.target_date ? targetDate || null : day,
+    ]),
+  );
   return {
+    holiday_calendar: values.skipsHolidays ? "FR" : "none",
+    ...(plan.schedule ? { team_size: plan.schedule.team_size } : {}),
     start_date: values.startDate || getLocalToday(),
     target_date: targetDate || null,
     tasks: selected.map((task) => ({
       depends_on: dependenciesOf(task),
+      duration_days: durations.get(task.sourceOrder) ?? null,
       estimated_hours: toHours(task.estimatedHours) ?? DEFAULT_TASK_HOURS,
+      fixed_due_date: fixedDays.get(task.sourceOrder) ?? null,
       order: task.sourceOrder,
     })),
     workspace_id: workspaceId,
