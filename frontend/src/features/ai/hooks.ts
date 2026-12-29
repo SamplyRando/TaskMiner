@@ -7,6 +7,7 @@ import {
   generateProjectPlan,
   getAICapabilities,
   getAIWorkspaceUsage,
+  scheduleProjectPlan,
 } from "@/api/ai";
 import { projectKeys } from "@/features/projects/hooks";
 import { subscriptionKeys } from "@/features/subscriptions/hooks";
@@ -51,6 +52,9 @@ export const useGenerateProjectPlan = () => {
     },
   });
 };
+
+export const useScheduleProjectPlan = () =>
+  useMutation({ mutationFn: scheduleProjectPlan });
 
 export const useApplyProjectPlan = () => {
   const queryClient = useQueryClient();

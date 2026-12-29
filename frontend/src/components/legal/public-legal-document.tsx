@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, type ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { ConsentSettingsButton } from "@/features/consent/consent-settings-button";
@@ -16,12 +16,13 @@ type PublicLegalDocumentProps = {
 
 type LegalSectionProps = {
   children: ReactNode;
+  id?: string;
   title: string;
 };
 
-export function LegalSection({ children, title }: LegalSectionProps) {
+export function LegalSection({ children, id, title }: LegalSectionProps) {
   return (
-    <section className="space-y-3">
+    <section className="scroll-mt-24 space-y-3" id={id}>
       <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
         {title}
       </h2>
@@ -57,6 +58,12 @@ export function PublicLegalDocument({
 }: PublicLegalDocumentProps) {
   useDocumentTitle(title);
   usePublicAppearance();
+  const { hash } = useLocation();
+
+  // The router does not scroll to anchors reached from another page.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash]);
 
   return (
     <div className="bg-background text-foreground min-h-screen">

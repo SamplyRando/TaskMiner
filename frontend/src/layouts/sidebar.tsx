@@ -1,17 +1,20 @@
 import {
   Activity,
+  ChartColumn,
   CheckSquare2,
+  ChevronDown,
   ClipboardList,
+  CreditCard,
   FolderKanban,
   Home,
   Mail,
-  PanelsTopLeft,
   Settings,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
@@ -26,52 +29,63 @@ type NavigationItem = {
   label: string;
   path: string;
   end?: boolean;
+  /** Hidden when the current role cannot use the page (the route remains). */
+  permission?: "manage_invitations";
 };
 
 type NavigationGroup = {
   id: string;
-  label?: string;
+  label: string;
   items: NavigationItem[];
 };
 
-// Same links, same order as before: groups only add visual structure.
 const navigationGroups: NavigationGroup[] = [
-  {
-    id: "home",
-    items: [{ icon: Home, label: "Accueil", path: "/app", end: true }],
-  },
   {
     id: "work",
     label: "Travail",
     items: [
-      { icon: PanelsTopLeft, label: "Workspace", path: "/app/workspace" },
-      { icon: FolderKanban, label: "Projets", path: "/app/projects" },
-      { icon: CheckSquare2, label: "Tâches", path: "/app/tasks" },
-      { icon: "facet", label: "TaskMiner AI", path: "/app/ai" },
-    ],
-  },
-  {
-    id: "tracking",
-    label: "Suivi",
-    items: [
-      { icon: Activity, label: "Activité", path: "/app/activity" },
-      { icon: ClipboardList, label: "Audit", path: "/app/audit" },
+      { icon: Home, label: "Accueil", path: "/app", end: true },
+      { icon: FolderKanban, label: "Mes projets", path: "/app/projects" },
+      { icon: CheckSquare2, label: "Mes tâches", path: "/app/tasks" },
+      { icon: "facet", label: "Assistant IA", path: "/app/ai" },
     ],
   },
   {
     id: "team",
     label: "Équipe",
-    items: [{ icon: Mail, label: "Invitations", path: "/app/invitations" }],
+    items: [
+      { icon: Users, label: "Membres", path: "/app/members" },
+      {
+        icon: Mail,
+        label: "Invitations",
+        path: "/app/invitations",
+        permission: "manage_invitations",
+      },
+    ],
+  },
+  {
+    id: "management",
+    label: "Gestion",
+    items: [
+      { icon: CreditCard, label: "Abonnement", path: "/app/subscription" },
+      { icon: Settings, label: "Paramètres", path: "/app/settings" },
+    ],
   },
 ];
 
-const settingsItem: NavigationItem = {
-  icon: Settings,
-  label: "Paramètres",
-  path: "/app/settings",
-};
+// Consulted occasionally: kept one step away from the daily path.
+const secondaryItems: NavigationItem[] = [
+  { icon: ChartColumn, label: "Statistiques", path: "/app/statistics" },
+  { icon: Activity, label: "Activité", path: "/app/activity" },
+  {
+    icon: ClipboardList,
+    label: "Journal d’audit",
+    path: "/app/audit",
+    permission: "manage_invitations",
+  },
+];
 
-// TaskMiner AI is the only entry marked with the Facette signature (brand
+// The AI assistant is the only entry marked with the Facette signature (brand
 // colour, independent from the user accent).
 function NavigationIcon({
   icon,
@@ -94,11 +108,22 @@ function NavigationIcon({
 }
 
 type SidebarProps = {
+  canManageInvitations?: boolean;
   isOpen: boolean;
   onClose: () => void;
 };
 
-export function Sidebar({ isOpen, onClose }: SidebarProps) {
+export function Sidebar({
+  canManageInvitations = true,
+  isOpen,
+  onClose,
+}: SidebarProps) {
+  const { pathname } = useLocation();
+  const isSecondaryRoute = secondaryItems.some(({ path }) => path === pathname);
+  const [secondaryOpen, setSecondaryOpen] = useState(isSecondaryRoute);
+  const showsSecondary = secondaryOpen || isSecondaryRoute;
+  const isVisible = (item: NavigationItem): boolean =>
+    item.permission === undefined || canManageInvitations;
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const isNavigable = isDesktop || isOpen;
@@ -195,30 +220,49 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           aria-label="Navigation principale"
           className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pt-3 pb-4"
         >
-          {navigationGroups.map((group) =>
-            group.label ? (
-              <div
-                aria-labelledby={`sidebar-group-${group.id}`}
-                className="space-y-0.5"
-                key={group.id}
-                role="group"
+          {navigationGroups.map((group) => (
+            <div
+              aria-labelledby={`sidebar-group-${group.id}`}
+              className="space-y-0.5"
+              key={group.id}
+              role="group"
+            >
+              <p
+                className="text-caption text-muted-foreground px-3 pb-1"
+                id={`sidebar-group-${group.id}`}
               >
-                <p
-                  className="text-caption text-muted-foreground px-3 pb-1 uppercase"
-                  id={`sidebar-group-${group.id}`}
-                >
-                  {group.label}
-                </p>
-                {group.items.map(renderItem)}
-              </div>
-            ) : (
-              <div className="space-y-0.5" key={group.id}>
-                {group.items.map(renderItem)}
-              </div>
-            ),
-          )}
+                {group.label}
+              </p>
+              {group.items.filter(isVisible).map(renderItem)}
+            </div>
+          ))}
           <div className="mt-auto space-y-0.5 border-t pt-3">
-            {renderItem(settingsItem)}
+            <button
+              aria-controls="sidebar-secondary"
+              aria-expanded={showsSecondary}
+              className="text-muted-foreground hover:bg-accent hover:text-foreground flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors duration-150"
+              onClick={() => {
+                setSecondaryOpen((current) => !current);
+              }}
+              tabIndex={isNavigable ? 0 : -1}
+              type="button"
+            >
+              Suivi avancé
+              <ChevronDown
+                aria-hidden="true"
+                className={cn(
+                  "size-4 transition-transform duration-150 motion-reduce:transition-none",
+                  showsSecondary && "rotate-180",
+                )}
+              />
+            </button>
+            <div
+              className="space-y-0.5"
+              hidden={!showsSecondary}
+              id="sidebar-secondary"
+            >
+              {secondaryItems.filter(isVisible).map(renderItem)}
+            </div>
           </div>
         </nav>
         <div className="text-caption text-muted-foreground flex items-center justify-between gap-3 border-t px-5 py-3 font-normal">

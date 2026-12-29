@@ -9,10 +9,10 @@ export const getBillingErrorMessage = (error: unknown): string | null => {
     return "La facturation est temporairement indisponible. Réessayez plus tard.";
   }
   if (error.status === 403) {
-    return "Seul le propriétaire du workspace peut gérer l’abonnement.";
+    return "Seul le propriétaire de l’espace de travail peut gérer l’abonnement.";
   }
   if (error.status === 409) {
-    return "L’état actuel de l’abonnement ne permet pas cette action.";
+    return "Un abonnement ou un paiement est déjà en cours pour cet espace. Actualisez la page pour voir son état.";
   }
   if (error.status === 422 && isRecord(error.details)) {
     const detail = error.details.detail;
@@ -20,11 +20,11 @@ export const getBillingErrorMessage = (error: unknown): string | null => {
       isRecord(detail) &&
       detail.code === "billing_immediate_service_consent_required"
     ) {
-      return "Vous devez confirmer votre demande d’accès immédiat à TaskMiner Pro.";
+      return "Cochez la demande d’accès immédiat pour continuer vers le paiement.";
     }
   }
   if (error.status === 503) {
-    return "La facturation n’est pas encore configurée.";
+    return "Le paiement en ligne est momentanément indisponible. Aucun montant n’a été débité.";
   }
   return "La facturation est temporairement indisponible. Réessayez plus tard.";
 };

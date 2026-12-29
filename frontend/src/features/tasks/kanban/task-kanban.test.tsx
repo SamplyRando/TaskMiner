@@ -7,8 +7,9 @@ import {
   resolveTaskMove,
 } from "@/features/tasks/kanban/task-kanban-move";
 import { TaskKanban } from "@/features/tasks/kanban/task-kanban";
+import type { TaskActionHandlers } from "@/features/tasks/task-actions-menu";
 import { renderWithQuery } from "@/test/query-wrapper";
-import { projectFixture, taskFixture, userId } from "@/test/resource-fixtures";
+import { taskFixture, userId } from "@/test/resource-fixtures";
 import type { Task } from "@/types/task";
 
 const inProgressTask: Task = {
@@ -26,7 +27,21 @@ const doneTask: Task = {
   status: "done",
   title: "Tâche terminée",
 };
-const tasks: Task[] = [taskFixture, inProgressTask, doneTask];
+const tasks: Task[] = [taskFixture, inProgressTask, doneTask].map((task) => ({
+  ...task,
+  project_name: "Projet Alpha",
+}));
+const firstTask = tasks[0] ?? taskFixture;
+
+const buildHandlers = (): TaskActionHandlers => ({
+  onAssign: vi.fn(),
+  onAttachments: vi.fn(),
+  onComments: vi.fn(),
+  onDelete: vi.fn(),
+  onDuplicate: vi.fn(),
+  onEdit: vi.fn(),
+  onOpen: vi.fn(),
+});
 
 const renderKanban = (
   overrides: Partial<React.ComponentProps<typeof TaskKanban>> = {},
@@ -36,13 +51,8 @@ const renderKanban = (
       canManageTasks
       currentUserId={userId}
       isLoading={false}
-      onAssign={vi.fn()}
-      onDelete={vi.fn()}
-      onEdit={vi.fn()}
-      onOpenAttachments={vi.fn()}
-      onOpenComments={vi.fn()}
+      handlers={buildHandlers()}
       onStatusChange={vi.fn().mockResolvedValue(undefined)}
-      projects={[projectFixture]}
       statusFilter=""
       tasks={tasks}
       {...overrides}
@@ -68,9 +78,9 @@ describe("TaskKanban", () => {
     expect(
       screen.getByRole("region", { name: /Terminée, 1 tâche/ }),
     ).toBeVisible();
-    expect(screen.getAllByText(projectFixture.name)).toHaveLength(3);
+    expect(screen.getAllByText("Projet Alpha")).toHaveLength(3);
     expect(screen.getByText("Urgente")).toBeInTheDocument();
-    expect(screen.getByText("Assignée à vous")).toBeInTheDocument();
+    expect(screen.getByText("Vous")).toBeInTheDocument();
   });
 
   it("shows a loading skeleton", () => {
@@ -100,38 +110,14 @@ describe("TaskKanban", () => {
       currentUserId: "00000000-0000-4000-8000-000000000099",
     });
 
-    expect(
-      screen.getAllByText(
-        "Vous ne disposez pas de la permission de modifier cette tâche.",
-      ),
-    ).toHaveLength(3);
-    expect(
-      screen.getByRole("button", { name: `Déplacer ${taskFixture.title}` }),
-    ).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Déplacer/ })).toBeNull();
     expect(
       resolveTaskMove(tasks, taskFixture.id, { status: "done" }, false),
     ).toBeNull();
-    expect(screen.getByText("Assignée à un membre")).toBeInTheDocument();
+    expect(screen.getByText("Ancien membre")).toBeInTheDocument();
     expect(
       screen.queryByText(`${userId.slice(0, 8)}…`),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getAllByRole("button", { name: /Pièces jointes de/ }),
-    ).toHaveLength(3);
-  });
-
-  it("opens task attachments without triggering a drag", async () => {
-    const user = userEvent.setup();
-    const onOpenAttachments = vi.fn();
-    renderKanban({ onOpenAttachments });
-
-    await user.click(
-      screen.getByRole("button", {
-        name: `Pièces jointes de ${taskFixture.title}`,
-      }),
-    );
-
-    expect(onOpenAttachments).toHaveBeenCalledWith(taskFixture);
   });
 
   it("keeps a dedicated keyboard-accessible drag handle", () => {
@@ -144,37 +130,66 @@ describe("TaskKanban", () => {
 
   it.each([
     ["Modifier", "onEdit"],
-    ["Assigner", "onAssign"],
+    ["Changer le responsable", "onAssign"],
     ["Supprimer", "onDelete"],
-    ["Commentaires de", "onOpenComments"],
-  ] as const)(
-    "runs the %s card action without moving the task",
-    async (label, key) => {
-      const user = userEvent.setup();
-      const callback = vi.fn();
-      const onStatusChange = vi.fn().mockResolvedValue(undefined);
-      renderKanban({ [key]: callback, onStatusChange });
+    ["Commentaires", "onComments"],
+    ["Pièces jointes", "onAttachments"],
+    ["Dupliquer", "onDuplicate"],
+  ] as const)("runs « %s » without moving the task", async (label, key) => {
+    const user = userEvent.setup();
+    const handlers = buildHandlers();
+    const onStatusChange = vi.fn().mockResolvedValue(undefined);
+    renderKanban({ handlers, onStatusChange });
 
-      await user.click(
-        screen.getByRole("button", {
-          name: new RegExp(`${label} ${taskFixture.title}`),
-        }),
-      );
+    await user.click(
+      screen.getByRole("button", { name: `Actions pour ${firstTask.title}` }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: label }));
 
-      expect(callback).toHaveBeenCalledWith(taskFixture);
-      expect(onStatusChange).not.toHaveBeenCalled();
-    },
-  );
+    expect(handlers[key]).toHaveBeenCalledWith(firstTask);
+    expect(onStatusChange).not.toHaveBeenCalled();
+  });
 
-  it("keeps read-only comments and attachments available to viewers", () => {
+  it("opens the task from its title", async () => {
+    const user = userEvent.setup();
+    const handlers = buildHandlers();
+    renderKanban({ handlers });
+
+    await user.click(screen.getByRole("button", { name: firstTask.title }));
+    expect(handlers.onOpen).toHaveBeenCalledWith(firstTask);
+  });
+
+  it("only offers comments and attachments to viewers", async () => {
+    const user = userEvent.setup();
     renderKanban({ canManageTasks: false });
 
+    await user.click(
+      screen.getByRole("button", { name: `Actions pour ${firstTask.title}` }),
+    );
     expect(
-      screen.getAllByRole("button", { name: /Commentaires de/ }),
-    ).toHaveLength(3);
-    expect(screen.queryByRole("button", { name: /Modifier/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Assigner/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Supprimer/ })).toBeNull();
+      screen.getAllByRole("menuitem").map((item) => item.textContent.trim()),
+    ).toEqual(["Commentaires", "Pièces jointes"]);
+  });
+
+  it("says which task a blocked one is waiting for", () => {
+    renderKanban({
+      tasks: [
+        {
+          ...firstTask,
+          dependencies: [
+            {
+              due_date: null,
+              id: "prerequisite",
+              status_is_completed: false,
+              status_label: "En cours",
+              title: "Valider le périmètre",
+            },
+          ],
+        },
+      ],
+    });
+    expect(screen.getByText(/Valider le périmètre/)).toBeVisible();
+    expect(screen.getByText("Bloquée.")).toBeVisible();
   });
 
   it("supports a one-column mobile navigation", async () => {
@@ -205,12 +220,7 @@ describe("TaskKanban", () => {
 
   it("commits a valid drag and returns a success toast", async () => {
     const onStatusChange = vi.fn().mockResolvedValue(undefined);
-    const move = resolveTaskMove(
-      tasks,
-      taskFixture.id,
-      { status: "done" },
-      true,
-    );
+    const move = resolveTaskMove(tasks, firstTask.id, { status: "done" }, true);
     expect(move).not.toBeNull();
     if (!move) {
       throw new Error("Expected a valid task move");
@@ -218,19 +228,14 @@ describe("TaskKanban", () => {
 
     const notice = await performTaskMove(move, onStatusChange);
 
-    expect(onStatusChange).toHaveBeenCalledWith(taskFixture, "done");
+    expect(onStatusChange).toHaveBeenCalledWith(firstTask, "done");
     expect(notice.kind).toBe("success");
     expect(notice.message).toContain("Terminée");
   });
 
   it("reports a failed drag so React Query can roll it back", async () => {
     const onStatusChange = vi.fn().mockRejectedValue(new Error("Forbidden"));
-    const move = resolveTaskMove(
-      tasks,
-      taskFixture.id,
-      { status: "done" },
-      true,
-    );
+    const move = resolveTaskMove(tasks, firstTask.id, { status: "done" }, true);
     expect(move).not.toBeNull();
     if (!move) {
       throw new Error("Expected a valid task move");

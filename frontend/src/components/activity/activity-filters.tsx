@@ -53,7 +53,7 @@ export function ActivityFilters({
           onChange={(event) => {
             onChange({ ...value, search: event.target.value });
           }}
-          placeholder="Rechercher un acteur, message, projet, tâche ou workspace…"
+          placeholder="Rechercher un acteur, message, projet, tâche ou espace…"
           type="search"
           value={value.search}
         />

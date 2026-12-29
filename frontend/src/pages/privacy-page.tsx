@@ -267,6 +267,16 @@ export function PrivacyPage() {
               empreinte calculée à partir de la requête et renouvelée chaque
               jour.
             </p>
+            <p>
+              TaskMiner compte aussi, sur ses propres serveurs, les grandes
+              étapes d’utilisation du service (visite de l’accueil, début
+              d’inscription, création d’un compte ou d’un projet, génération par
+              l’IA, abonnement). Les visites et les débuts d’inscription sont de
+              simples compteurs, sans identifiant ni traceur. Les étapes
+              suivantes sont rattachées à l’identifiant technique du compte,
+              sans adresse e-mail ni contenu de vos briefs, projets ou tâches,
+              et ne sont transmises à aucun outil publicitaire.
+            </p>
             <h3 className="text-foreground text-base font-semibold">
               Pixel Meta, soumis à votre consentement
             </h3>

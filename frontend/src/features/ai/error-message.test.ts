@@ -7,9 +7,11 @@ describe("getAIGenerationErrorMessage", () => {
   it("maps quota, local rate, and provider failures to stable French copy", () => {
     expect(
       getAIGenerationErrorMessage(
-        new ApiError("AI monthly quota exceeded.", 429),
+        new ApiError("Trop de demandes.", 429, {
+          detail: "AI monthly quota exceeded.",
+        }),
       ),
-    ).toMatch(/quota mensuel/i);
+    ).toMatch(/requêtes IA du mois/i);
     expect(
       getAIGenerationErrorMessage(
         new ApiError("AI request limit reached for the Free plan.", 429, {
@@ -21,7 +23,7 @@ describe("getAIGenerationErrorMessage", () => {
           },
         }),
       ),
-    ).toMatch(/quota mensuel/i);
+    ).toMatch(/requêtes IA du mois/i);
     expect(
       getAIGenerationErrorMessage(
         new ApiError("AI generation rate limit exceeded.", 429),

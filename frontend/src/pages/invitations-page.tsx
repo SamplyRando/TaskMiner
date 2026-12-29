@@ -16,7 +16,6 @@ import { EntityPageHeader } from "@/components/entity-page-header";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { WorkspaceSelector } from "@/components/workspace-selector";
 import { InvitationAccessState } from "@/features/invitations/invitation-access-state";
 import { InvitationCard } from "@/features/invitations/invitation-card";
 import { getInvitationColumns } from "@/features/invitations/invitation-columns";
@@ -44,6 +43,7 @@ import { useActiveWorkspace } from "@/hooks/use-active-workspace";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useSessionState } from "@/hooks/use-session-state";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import type {
   InvitationCreate,
@@ -272,8 +272,10 @@ export function InvitationsPage() {
       return;
     }
     try {
-      await acceptInvitation.mutateAsync(invitationToken);
-      setNotice({ message: "Invitation acceptée.", type: "success" });
+      const accepted = await acceptInvitation.mutateAsync(invitationToken);
+      await workspace.refetch();
+      workspace.selectWorkspace(accepted.workspace_id);
+      await navigate("/app", { replace: true });
     } catch {
       setNotice({ message: "L’acceptation a échoué.", type: "error" });
     }
@@ -296,20 +298,6 @@ export function InvitationsPage() {
       <EntityPageHeader
         actions={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="w-full sm:w-56">
-              <WorkspaceSelector
-                compact
-                disabled={workspace.isPending}
-                onValueChange={(workspaceId) => {
-                  workspace.selectWorkspace(workspaceId);
-                  setPaginationState({ ...initialPagination, workspaceId });
-                  setSelectedInvitation(null);
-                  setRevokeOpen(false);
-                }}
-                value={workspace.activeWorkspaceId}
-                workspaces={workspace.workspaces}
-              />
-            </div>
             {canManage ? (
               <Button
                 disabled={memberLimitReached}
@@ -325,7 +313,7 @@ export function InvitationsPage() {
             ) : null}
           </div>
         }
-        description="Invitez et gérez les futurs membres de votre workspace."
+        description="Faites entrer de nouvelles personnes dans l’équipe."
         title="Invitations"
       />
 
@@ -369,31 +357,9 @@ export function InvitationsPage() {
         >
           <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
           Limite de {subscriptionQuery.data?.limits.members} membres atteinte
-          pour le plan {subscriptionQuery.data?.plan === "pro" ? "Pro" : "Free"}
-          . Retirez un membre avant d’accepter une nouvelle invitation.
+          pour cette offre. De nouvelles personnes ne pourront pas rejoindre
+          l’équipe tant qu’une place ne se libère pas.
         </p>
-      ) : null}
-
-      {!workspace.isPending &&
-      !workspace.isError &&
-      workspace.workspaces.length === 0 ? (
-        <div className="bg-card rounded-card border">
-          <EmptyState
-            action={
-              <Button
-                onClick={() => {
-                  void navigate("/app/workspace");
-                }}
-                type="button"
-              >
-                Créer un workspace
-              </Button>
-            }
-            description="Créez un workspace avant d’inviter des membres."
-            icon={MailPlus}
-            title="Aucun workspace"
-          />
-        </div>
       ) : null}
 
       {workspace.activeWorkspaceId && !workspace.isError ? (
@@ -476,7 +442,7 @@ export function InvitationsPage() {
                         description={
                           debouncedSearch
                             ? "Aucune invitation ne correspond à cette recherche."
-                            : "Invitez un membre pour le faire rejoindre ce workspace."
+                            : "Invitez un membre pour le faire rejoindre l’équipe."
                         }
                         icon={MailPlus}
                         title={
@@ -515,7 +481,12 @@ export function InvitationsPage() {
                     <p className="text-muted-foreground text-sm tabular-nums">
                       {total} invitation{total > 1 ? "s" : ""}
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div
+                      className={cn(
+                        "flex items-center gap-2",
+                        total <= pagination.pageSize && "hidden",
+                      )}
+                    >
                       <Button
                         aria-label="Page précédente"
                         disabled={pagination.pageIndex === 0}
@@ -580,7 +551,7 @@ export function InvitationsPage() {
                 emptyDescription={
                   debouncedSearch
                     ? "Aucune invitation ne correspond à cette recherche."
-                    : "Invitez un membre pour le faire rejoindre ce workspace."
+                    : "Invitez un membre pour le faire rejoindre l’équipe."
                 }
                 emptyTitle={
                   debouncedSearch ? "Aucun résultat" : "Aucune invitation"

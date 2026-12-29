@@ -50,7 +50,7 @@ export const ActivityList = memo(function ActivityList({
         <div className="space-y-1.5">
           <CardTitle className="text-base">Dernières activités</CardTitle>
           <CardDescription>
-            Événements récents de vos workspaces.
+            Événements récents de vos espaces de travail.
           </CardDescription>
         </div>
         {onLimitChange ? (

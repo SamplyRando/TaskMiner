@@ -1,35 +1,30 @@
 import type { PaginationState, SortingState } from "@tanstack/react-table";
 import { AlertTriangle, Plus, Search, Upload } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
 import { DataTable } from "@/components/data-table/data-table";
-import { DeleteDialog } from "@/components/delete-dialog";
 import { EntityPageHeader } from "@/components/entity-page-header";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Facet } from "@/components/ui/facet";
 import { Input } from "@/components/ui/input";
-import { WorkspaceSelector } from "@/components/workspace-selector";
-import { exportProjectTemplate } from "@/api/projects";
 import {
-  useCreateProject,
-  useDeleteProject,
-  useDuplicateProject,
   useImportProjectTemplate,
   useProjects,
-  useUpdateProject,
 } from "@/features/projects/hooks";
 import { getProjectColumns } from "@/features/projects/project-columns";
-import { ProjectFormDialog } from "@/features/projects/project-form-dialog";
-import { ProjectWorkflowDialog } from "@/features/projects/project-workflow-dialog";
+import { ProjectMobileRow } from "@/features/projects/project-row";
+import { useProjectWorkbench } from "@/features/projects/use-project-workbench";
 import { useUserPreferences } from "@/features/settings/hooks";
-import { useWorkspacePermissions } from "@/features/workspaces/permissions-hooks";
-import { useWorkspaceSubscription } from "@/features/subscriptions/hooks";
 import { getPlanLimitMessage } from "@/features/subscriptions/errors";
+import { useWorkspaceSubscription } from "@/features/subscriptions/hooks";
+import { useWorkspacePermissions } from "@/features/workspaces/permissions-hooks";
 import { useActiveWorkspace } from "@/hooks/use-active-workspace";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useSessionState } from "@/hooks/use-session-state";
-import type { Project, ProjectInput, ProjectSort } from "@/types/project";
+import type { ProjectSort } from "@/types/project";
 
 const initialPagination: PaginationState = { pageIndex: 0, pageSize: 20 };
 const initialSorting: SortingState = [{ desc: true, id: "created_at" }];
@@ -47,18 +42,16 @@ function getSortParameter(sorting: SortingState): ProjectSort {
 }
 
 export function ProjectsPage() {
-  const workspace = useActiveWorkspace();
-  const permissionsQuery = useWorkspacePermissions(workspace.activeWorkspaceId);
-  const subscriptionQuery = useWorkspaceSubscription(
-    workspace.activeWorkspaceId,
-  );
-  const canManageProjects =
-    permissionsQuery.data?.permissions.manage_projects ?? false;
+  const navigate = useNavigate();
+  const { activeWorkspaceId } = useActiveWorkspace();
+  const permissionsQuery = useWorkspacePermissions(activeWorkspaceId);
+  const subscriptionQuery = useWorkspaceSubscription(activeWorkspaceId);
+  const canManage = permissionsQuery.data?.permissions.manage_projects ?? false;
   const preferences = useUserPreferences();
   const pageSizeApplied = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useSessionState("taskminer-projects-search", "");
-  const deferredSearch = useDebouncedValue(search, 300);
+  const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const [pagination, setPagination] = useSessionState(
     "taskminer-projects-pagination",
     initialPagination,
@@ -67,19 +60,11 @@ export function ProjectsPage() {
     "taskminer-projects-sorting",
     initialSorting,
   );
-  const [formOpen, setFormOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [workflowOpen, setWorkflowOpen] = useState(false);
-  const [workflowProject, setWorkflowProject] = useState<Project | null>(null);
-  const [operationMessage, setOperationMessage] = useState<string | null>(null);
-  const [operationError, setOperationError] = useState<string | null>(null);
-  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  const normalizedSearch = deferredSearch.trim();
-  const projectLimitReached = Boolean(
-    subscriptionQuery.data &&
-    subscriptionQuery.data.usage.projects >=
-      subscriptionQuery.data.limits.projects,
+  const usage = subscriptionQuery.data;
+  const isLimitReached = Boolean(
+    usage && usage.usage.projects >= usage.limits.projects,
   );
+  const canCreate = canManage && !isLimitReached;
 
   useEffect(() => {
     if (!preferences.data || pageSizeApplied.current) return;
@@ -96,267 +81,179 @@ export function ProjectsPage() {
       limit: pagination.pageSize,
       skip: pagination.pageIndex * pagination.pageSize,
       sort: getSortParameter(sorting),
-      ...(normalizedSearch ? { search: normalizedSearch } : {}),
-      ...(workspace.activeWorkspaceId
-        ? { workspace_id: workspace.activeWorkspaceId }
-        : {}),
+      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      ...(activeWorkspaceId ? { workspace_id: activeWorkspaceId } : {}),
     },
-    workspace.activeWorkspaceId !== null,
+    activeWorkspaceId !== null,
   );
-  const createProject = useCreateProject();
-  const updateProject = useUpdateProject();
-  const deleteProject = useDeleteProject();
-  const duplicateProject = useDuplicateProject();
   const importTemplate = useImportProjectTemplate();
+  const projects = projectsQuery.data?.items ?? [];
+  const workbench = useProjectWorkbench({
+    onCreated: (project) => {
+      void navigate(`/app/projects/${project.id}`);
+    },
+    projects,
+    workspaceId: activeWorkspaceId,
+  });
+  const rowOptions = { canManage, handlers: workbench.handlers };
 
-  const columns = useMemo(
-    () =>
-      getProjectColumns({
-        canManage: canManageProjects,
-        onDelete: (project) => {
-          deleteProject.reset();
-          setSelectedProject(project);
-          setDeleteOpen(true);
-        },
-        onDuplicate: (project) => {
-          setOperationMessage(null);
-          setOperationError(null);
-          void duplicateProject
-            .mutateAsync(project.id)
-            .then(() => {
-              setOperationMessage("Projet dupliqué.");
-            })
-            .catch(() => undefined);
-        },
-        onEdit: (project) => {
-          updateProject.reset();
-          setSelectedProject(project);
-          setFormOpen(true);
-        },
-        onExport: (project) => {
-          setOperationError(null);
-          void exportProjectTemplate(project.id)
-            .then((template) => {
-              const blob = new Blob([JSON.stringify(template, null, 2)], {
-                type: "application/json",
-              });
-              const url = URL.createObjectURL(blob);
-              const link = document.createElement("a");
-              link.href = url;
-              link.download = `${project.name.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase()}-taskminer.json`;
-              link.click();
-              URL.revokeObjectURL(url);
-            })
-            .catch(() => {
-              setOperationError("Le modèle n’a pas pu être exporté.");
-            });
-        },
-        onWorkflow: (project) => {
-          setWorkflowProject(project);
-          setWorkflowOpen(true);
-        },
-      }),
-    [canManageProjects, deleteProject, duplicateProject, updateProject],
-  );
-
-  const handleSubmit = async (data: ProjectInput) => {
+  const handleImport = async (file: File) => {
+    if (!activeWorkspaceId) return;
     try {
-      if (selectedProject) {
-        await updateProject.mutateAsync({
-          data,
-          projectId: selectedProject.id,
-        });
-      } else {
-        await createProject.mutateAsync({
-          data,
-          ...(workspace.activeWorkspaceId
-            ? { workspaceId: workspace.activeWorkspaceId }
-            : {}),
-        });
-      }
-      setFormOpen(false);
-    } catch {
-      // L'erreur de mutation reste affichée dans la boîte de dialogue.
+      const project = await importTemplate.mutateAsync({
+        file,
+        workspaceId: activeWorkspaceId,
+      });
+      await navigate(`/app/projects/${project.id}`);
+    } catch (error) {
+      workbench.notify({
+        message:
+          getPlanLimitMessage(error) ??
+          "Ce fichier n’est pas un modèle TaskMiner valide.",
+        type: "error",
+      });
     }
   };
-
-  const handleDelete = async () => {
-    if (!selectedProject) {
-      return;
-    }
-
-    try {
-      await deleteProject.mutateAsync(selectedProject.id);
-      setDeleteOpen(false);
-      setSelectedProject(null);
-    } catch {
-      // L'erreur de mutation reste affichée dans la boîte de dialogue.
-    }
-  };
-  const currentWorkflowProject =
-    projectsQuery.data?.items.find(
-      (project) => project.id === workflowProject?.id,
-    ) ?? workflowProject;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <EntityPageHeader
         actions={
-          <div className="flex flex-wrap gap-2">
-            <input
-              ref={importInput}
-              accept="application/json,.json"
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (!file || !workspace.activeWorkspaceId) return;
-                setOperationMessage(null);
-                setOperationError(null);
-                void importTemplate
-                  .mutateAsync({
-                    file,
-                    workspaceId: workspace.activeWorkspaceId,
-                  })
-                  .then(() => {
-                    setOperationMessage("Modèle importé.");
-                  })
-                  .catch(() => undefined);
-                event.target.value = "";
-              }}
-              type="file"
-            />
-            <Button
-              disabled={
-                !canManageProjects ||
-                projectLimitReached ||
-                importTemplate.isPending
-              }
-              onClick={() => {
-                importInput.current?.click();
-              }}
-              type="button"
-              variant="outline"
-            >
-              <Upload aria-hidden="true" className="size-4" />
-              Importer un modèle
-            </Button>
-            <Button
-              disabled={!canManageProjects || projectLimitReached}
-              onClick={() => {
-                createProject.reset();
-                setSelectedProject(null);
-                setFormOpen(true);
-              }}
-              type="button"
-            >
-              <Plus aria-hidden="true" className="size-4" />
-              Nouveau projet
-            </Button>
-          </div>
+          canManage ? (
+            <div className="flex flex-wrap gap-2">
+              <input
+                accept="application/json,.json"
+                aria-label="Fichier de modèle de projet"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void handleImport(file);
+                  event.target.value = "";
+                }}
+                ref={importInput}
+                type="file"
+              />
+              <Button
+                disabled={!canCreate}
+                isLoading={importTemplate.isPending}
+                onClick={() => {
+                  importInput.current?.click();
+                }}
+                type="button"
+                variant="outline"
+              >
+                <Upload aria-hidden="true" className="size-4" />
+                Importer un modèle
+              </Button>
+              <Button
+                disabled={!canCreate}
+                onClick={workbench.createProject}
+                type="button"
+                variant="outline"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                Nouveau projet
+              </Button>
+              {canCreate ? (
+                <Link className={buttonVariants()} to="/app/ai">
+                  <Facet className="size-4" tone="current" />
+                  Générer avec l’IA
+                </Link>
+              ) : null}
+            </div>
+          ) : null
         }
-        description="Créez et suivez les projets de votre workspace."
-        title="Projets"
+        description="L’avancement et les échéances de chaque projet."
+        title="Mes projets"
       />
 
-      {projectLimitReached ? (
+      {isLimitReached && canManage ? (
         <p
-          className="border-warning-border bg-warning-subtle text-warning flex items-center gap-2 rounded-md border px-4 py-3 text-sm font-medium"
+          className="border-warning-border bg-warning-subtle text-warning flex items-start gap-2 rounded-md border px-4 py-3 text-sm"
           role="status"
         >
-          <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
-          Limite de {subscriptionQuery.data?.limits.projects} projets atteinte
-          pour le plan {subscriptionQuery.data?.plan === "pro" ? "Pro" : "Free"}
-          .
-        </p>
-      ) : null}
-      {operationMessage ? (
-        <p className="text-success text-sm font-medium" role="status">
-          {operationMessage}
-        </p>
-      ) : null}
-      {operationError || duplicateProject.isError || importTemplate.isError ? (
-        <p className="text-destructive text-sm" role="alert">
-          {operationError ??
-            getPlanLimitMessage(
-              duplicateProject.error ?? importTemplate.error,
-            ) ??
-            "L’opération n’a pas pu être effectuée."}
+          <AlertTriangle
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0"
+          />
+          <span>
+            Les {usage?.limits.projects} projets de cette offre sont utilisés.
+            Supprimez un projet terminé
+            {usage?.plan === "free" ? (
+              <>
+                {" "}
+                ou{" "}
+                <Link
+                  className="font-medium underline underline-offset-4"
+                  to="/app/subscription"
+                >
+                  comparez avec l’offre Pro
+                </Link>
+              </>
+            ) : null}{" "}
+            pour en créer un autre.
+          </span>
         </p>
       ) : null}
 
-      <div className="bg-card rounded-card grid gap-2.5 border p-2.5 shadow-xs sm:grid-cols-[minmax(11rem,16rem)_minmax(0,28rem)]">
-        <WorkspaceSelector
-          compact
-          disabled={workspace.isPending}
-          onValueChange={(workspaceId) => {
-            workspace.selectWorkspace(workspaceId);
+      <div className="relative max-w-md">
+        <Search
+          aria-hidden="true"
+          className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2"
+        />
+        <Input
+          aria-label="Rechercher un projet"
+          className="pl-9"
+          onChange={(event) => {
+            setSearch(event.target.value);
             setPagination((current) => ({ ...current, pageIndex: 0 }));
           }}
-          value={workspace.activeWorkspaceId}
-          workspaces={workspace.workspaces}
+          placeholder="Rechercher un projet…"
+          type="search"
+          value={search}
         />
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2"
-          />
-          <Input
-            aria-label="Rechercher un projet"
-            className="pl-9"
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPagination((current) => ({ ...current, pageIndex: 0 }));
-            }}
-            placeholder="Rechercher un projet…"
-            value={search}
-          />
-        </div>
       </div>
 
-      {projectsQuery.isError ||
-      workspace.isError ||
-      permissionsQuery.isError ? (
+      {projectsQuery.isError && !projectsQuery.data ? (
         <ErrorState
-          error={
-            projectsQuery.error ?? workspace.error ?? permissionsQuery.error
-          }
+          error={projectsQuery.error}
           onRetry={() => {
             void projectsQuery.refetch();
-            void workspace.refetch();
-            void permissionsQuery.refetch();
           }}
         />
       ) : (
         <DataTable
-          columns={columns}
-          data={projectsQuery.data?.items ?? []}
+          columns={getProjectColumns(rowOptions)}
+          data={projects}
           emptyAction={
-            search || !canManageProjects || projectLimitReached ? undefined : (
+            search ? (
               <Button
                 onClick={() => {
-                  createProject.reset();
-                  setSelectedProject(null);
-                  setFormOpen(true);
+                  setSearch("");
                 }}
                 type="button"
+                variant="outline"
               >
-                <Plus aria-hidden="true" className="size-4" />
-                Créer un projet
+                Effacer la recherche
               </Button>
-            )
+            ) : canCreate ? (
+              <Link className={buttonVariants()} to="/app/ai">
+                <Facet className="size-4" tone="current" />
+                Générer un projet avec l’IA
+              </Link>
+            ) : undefined
           }
-          emptyDescription="Créez votre premier projet pour organiser vos tâches."
+          emptyDescription={
+            search
+              ? "Aucun projet ne porte ce nom."
+              : canManage
+                ? "Décrivez votre idée, TaskMiner prépare les étapes et les tâches."
+                : "Les projets créés par l’équipe apparaîtront ici."
+          }
           emptyTitle={search ? "Aucun résultat" : "Aucun projet"}
           isLoading={projectsQuery.isPending}
           manualPagination
           manualSorting
-          mobileLabels={{
-            created_at: "Créé le",
-            description: "Description",
-            due_date: "Échéance",
-            name: "Projet",
-            workspace_name: "Workspace",
-          }}
           onPaginationChange={setPagination}
           onSortingChange={(updater) => {
             setSorting(updater);
@@ -366,57 +263,14 @@ export function ProjectsPage() {
             (projectsQuery.data?.total ?? 0) / pagination.pageSize,
           )}
           pagination={pagination}
+          renderMobileRow={(project) => (
+            <ProjectMobileRow {...rowOptions} project={project} />
+          )}
           sorting={sorting}
           total={projectsQuery.data?.total ?? 0}
         />
       )}
-
-      {!projectsQuery.isPending &&
-      !search &&
-      (projectsQuery.data?.total ?? 0) > 0 &&
-      (projectsQuery.data?.total ?? 0) <= 3 ? (
-        <div className="rounded-card flex items-start gap-3 border border-dashed px-5 py-4">
-          <Facet className="mt-0.5 size-4" />
-          <div className="space-y-0.5">
-            <p className="text-sm font-medium">Un portefeuille encore léger</p>
-            <p className="text-muted-foreground text-sm">
-              Importez un modèle, dupliquez un projet existant ou préparez un
-              plan avec TaskMiner AI pour structurer la suite.
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      <ProjectFormDialog
-        error={selectedProject ? updateProject.error : createProject.error}
-        errorMessage={
-          selectedProject ? undefined : getPlanLimitMessage(createProject.error)
-        }
-        isPending={
-          selectedProject ? updateProject.isPending : createProject.isPending
-        }
-        onOpenChange={setFormOpen}
-        onSubmit={handleSubmit}
-        open={formOpen}
-        project={selectedProject}
-      />
-
-      <DeleteDialog
-        description={`Le projet « ${selectedProject?.name ?? ""} » et ses tâches deviendront inaccessibles.`}
-        error={deleteProject.error}
-        isPending={deleteProject.isPending}
-        onConfirm={handleDelete}
-        onOpenChange={setDeleteOpen}
-        open={deleteOpen}
-        title="Supprimer le projet ?"
-      />
-      {workflowOpen ? (
-        <ProjectWorkflowDialog
-          onOpenChange={setWorkflowOpen}
-          open
-          project={currentWorkflowProject}
-        />
-      ) : null}
+      {workbench.dialogs}
     </div>
   );
 }

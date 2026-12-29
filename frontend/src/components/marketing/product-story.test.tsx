@@ -43,7 +43,7 @@ describe("TaskMiner marketing product story", () => {
     expect(visual).toHaveAttribute("aria-hidden", "true");
     expect(visual?.textContent).toContain("Brief du projet");
     expect(visual?.textContent).toContain("Revue humaine");
-    expect(visual?.textContent).toContain("Appliquer le plan");
+    expect(visual?.textContent).toContain("Créer le projet");
     expect(visual?.textContent).toContain("Analyse du brief");
     expect(visual?.textContent).toContain("Kanban");
   });

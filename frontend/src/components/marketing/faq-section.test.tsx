@@ -29,7 +29,7 @@ describe("FaqSection", () => {
     );
 
     expect(first).toHaveAttribute("open");
-    expect(first?.textContent).toContain("Appliquer le plan");
+    expect(first?.textContent).toContain("Créer le projet");
   });
 
   it("offers the real contact address", () => {

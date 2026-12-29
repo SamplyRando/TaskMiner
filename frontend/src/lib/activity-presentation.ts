@@ -14,8 +14,8 @@ export const activityEventLabels: Record<ActivityEvent, string> = {
   task_created: "Tâche créée",
   task_deleted: "Tâche supprimée",
   task_updated: "Tâche modifiée",
-  workspace_created: "Workspace créé",
-  workspace_updated: "Workspace modifié",
+  workspace_created: "Espace de travail créé",
+  workspace_updated: "Espace de travail modifié",
 };
 
 // Semantic tone of each event family, shared by Activity and Audit so a
@@ -44,7 +44,7 @@ export const activityResourceLabels: Record<ActivityResource, string> = {
   member: "Membre",
   project: "Projet",
   task: "Tâche",
-  workspace: "Workspace",
+  workspace: "Espace de travail",
 };
 
 const metadataLabels: Record<string, string> = {

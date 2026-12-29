@@ -97,7 +97,7 @@ const steps: Step[] = [
     visual: (
       <div className="space-y-2">
         <span className="bg-brand text-brand-foreground inline-flex h-7 items-center rounded-md px-2.5 text-[0.75rem] font-semibold">
-          Appliquer le plan
+          Créer le projet
         </span>
         <p className="text-success flex items-center gap-1.5 text-[0.75rem] font-medium">
           <Check aria-hidden="true" className="size-3.5" strokeWidth={2.5} />

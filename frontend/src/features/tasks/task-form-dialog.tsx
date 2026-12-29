@@ -1,9 +1,18 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Plus, X } from "lucide-react";
+import { useEffect, useMemo, type ReactNode } from "react";
+import {
+  useFieldArray,
+  useForm,
+  useWatch,
+  type Control,
+  type UseFormRegister,
+} from "react-hook-form";
 
+import { DependencyPicker } from "@/components/dependency-picker";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -14,233 +23,418 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { useKanbanTasks } from "@/features/tasks/hooks";
 import { type TaskFormValues, taskFormSchema } from "@/features/tasks/schemas";
-import { toDateTimeLocal } from "@/lib/format";
+import { taskPriorityLabels } from "@/features/tasks/task-presentation";
+import { getMemberPrimaryLabel } from "@/features/workspaces/workspace-member-utils";
+import { withoutLoops } from "@/lib/dependencies";
+import { fromCalendarDay, toCalendarDay } from "@/lib/format";
+import { firstFilled } from "@/lib/utils";
 import { getProjectStatuses, type Project } from "@/types/project";
 import { TASK_PRIORITIES, type Task, type TaskInput } from "@/types/task";
+import type { AssignableWorkspaceMember } from "@/types/workspace";
 
-const priorityLabels = {
-  high: "Haute",
-  low: "Basse",
-  medium: "Moyenne",
-  urgent: "Urgente",
-} as const;
+export type TaskFormSubmission = {
+  assignedUserId: string | null;
+  data: TaskInput;
+  projectId: string;
+};
 
 type TaskFormDialogProps = {
+  defaultMilestoneId?: string | null;
+  defaultProjectId?: string | null;
   error?: unknown;
   isPending: boolean;
+  members: AssignableWorkspaceMember[];
   onOpenChange: (open: boolean) => void;
-  onSubmit: (projectId: string, data: TaskInput) => Promise<void>;
+  onSubmit: (submission: TaskFormSubmission) => Promise<void>;
   open: boolean;
   projects: Project[];
   task?: Task | null;
 };
 
-export function TaskFormDialog({
-  error,
-  isPending,
-  onOpenChange,
-  onSubmit,
-  open,
-  projects,
-  task,
-}: TaskFormDialogProps) {
-  const isEditing = Boolean(task);
-  const form = useForm<TaskFormValues>({
-    defaultValues: {
-      description: "",
-      dueDate: "",
-      priority: "medium",
-      projectId: projects[0]?.id ?? "",
-      status: "todo",
-      title: "",
-    },
-    mode: "onChange",
-    resolver: zodResolver(taskFormSchema),
-  });
-  const selectedProjectId = useWatch({
-    control: form.control,
-    name: "projectId",
-  });
-  const selectedProject = projects.find(
-    (project) => project.id === selectedProjectId,
-  );
-  const statuses = getProjectStatuses(selectedProject);
+const buildValues = (
+  task: Task | null | undefined,
+  projectId: string,
+  milestoneId: string,
+): TaskFormValues => ({
+  assignedUserId: task?.assigned_user_id ?? "",
+  dependencyIds: task?.dependency_ids ?? [],
+  description: task?.description ?? "",
+  dueDate: toCalendarDay(task?.due_date),
+  estimatedHours: task?.estimated_hours ? String(task.estimated_hours) : "",
+  milestoneId: task ? (task.milestone_id ?? "") : milestoneId,
+  priority: task?.priority ?? "medium",
+  projectId: task?.project_id ?? projectId,
+  startDate: toCalendarDay(task?.start_date),
+  status: task?.status ?? "todo",
+  subtasks: (task?.subtasks ?? []).map((subtask) => ({
+    isDone: subtask.is_done,
+    title: subtask.title,
+  })),
+  title: task?.title ?? "",
+});
 
-  useEffect(() => {
-    if (open) {
-      form.reset({
-        description: task?.description ?? "",
-        dueDate: toDateTimeLocal(task?.due_date ?? null),
-        priority: task?.priority ?? "medium",
-        projectId: task?.project_id ?? projects[0]?.id ?? "",
-        status: task?.status ?? "todo",
-        title: task?.title ?? "",
-      });
-    }
-  }, [form, open, projects, task]);
-
-  useEffect(() => {
-    if (
-      !open ||
-      statuses.some((status) => status.key === form.getValues("status"))
-    ) {
-      return;
-    }
-    form.setValue("status", statuses[0]?.key ?? "todo", {
-      shouldValidate: true,
-    });
-  }, [form, open, statuses]);
-
-  const handleSubmit = form.handleSubmit(async (values) => {
-    await onSubmit(values.projectId, {
-      description: values.description.trim() || null,
-      due_date: values.dueDate ? new Date(values.dueDate).toISOString() : null,
-      priority: values.priority,
-      status: values.status,
-      title: values.title.trim(),
-    });
-  });
-
+export function TaskFormDialog(props: TaskFormDialogProps) {
+  const { onOpenChange, open, task } = props;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {isEditing ? "Modifier la tâche" : "Créer une tâche"}
+            {task ? "Modifier la tâche" : "Nouvelle tâche"}
           </DialogTitle>
-          <DialogDescription>
-            {isEditing
+          <DialogDescription className="sr-only">
+            {task
               ? "Mettez à jour les informations de cette tâche."
               : "Ajoutez une tâche à l’un de vos projets."}
           </DialogDescription>
         </DialogHeader>
-
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="task-project">
-              Projet
-            </label>
-            {isEditing ? (
-              <>
-                <Input
-                  id="task-project"
-                  disabled
-                  value={
-                    projects.find((project) => project.id === task?.project_id)
-                      ?.name ?? "Projet inconnu"
-                  }
-                />
-                <input type="hidden" {...form.register("projectId")} />
-              </>
-            ) : (
-              <Select
-                id="task-project"
-                aria-invalid={Boolean(form.formState.errors.projectId)}
-                {...form.register("projectId")}
-              >
-                <option value="">Sélectionner un projet</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {form.formState.errors.projectId ? (
-              <p className="text-destructive text-sm">
-                {form.formState.errors.projectId.message}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="task-title">
-              Titre
-            </label>
-            <Input
-              id="task-title"
-              autoFocus
-              aria-invalid={Boolean(form.formState.errors.title)}
-              {...form.register("title")}
-            />
-            {form.formState.errors.title ? (
-              <p className="text-destructive text-sm">
-                {form.formState.errors.title.message}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="task-description">
-              Description
-            </label>
-            <Textarea
-              id="task-description"
-              rows={3}
-              {...form.register("description")}
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label className="text-sm font-medium" htmlFor="task-status">
-                Statut
-              </label>
-              <Select id="task-status" {...form.register("status")}>
-                {statuses.map((status) => (
-                  <option key={status.key} value={status.key}>
-                    {status.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium" htmlFor="task-priority">
-                Priorité
-              </label>
-              <Select id="task-priority" {...form.register("priority")}>
-                {TASK_PRIORITIES.map((priority) => (
-                  <option key={priority} value={priority}>
-                    {priorityLabels[priority]}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="task-due-date">
-              Échéance
-            </label>
-            <Input
-              id="task-due-date"
-              type="datetime-local"
-              {...form.register("dueDate")}
-            />
-          </div>
-
-          <FormError error={error} />
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                onOpenChange(false);
-              }}
-            >
-              Annuler
-            </Button>
-            <Button type="submit" disabled={isPending}>
-              {isPending ? <Spinner className="mr-2" /> : null}
-              {isEditing ? "Enregistrer" : "Créer"}
-            </Button>
-          </DialogFooter>
-        </form>
+        {open ? <TaskForm {...props} key={task?.id ?? "new"} /> : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function TaskForm({
+  defaultMilestoneId,
+  defaultProjectId,
+  error,
+  isPending,
+  members,
+  onOpenChange,
+  onSubmit,
+  projects,
+  task,
+}: TaskFormDialogProps) {
+  const form = useForm<TaskFormValues>({
+    // Values are read once: a background refresh must not undo typing.
+    defaultValues: buildValues(
+      task,
+      // Guessing among several projects would file the task in the wrong one.
+      firstFilled(
+        defaultProjectId,
+        projects.length === 1 ? projects[0]?.id : null,
+      ),
+      defaultMilestoneId ?? "",
+    ),
+    mode: "onTouched",
+    resolver: zodResolver(taskFormSchema),
+  });
+  const { errors } = form.formState;
+  const projectId = useWatch({ control: form.control, name: "projectId" });
+  const dependencyIds = useWatch({
+    control: form.control,
+    name: "dependencyIds",
+  });
+  const project = projects.find((item) => item.id === projectId);
+  const statuses = getProjectStatuses(project);
+  const milestones = project?.milestones ?? [];
+  const projectTasks = useKanbanTasks(
+    { project_id: projectId, sort: "position" },
+    Boolean(projectId),
+  );
+  const dependencyOptions = useMemo(() => {
+    const items = projectTasks.data?.items ?? [];
+    const graph = new Map(
+      items.map((item) => [item.id, item.dependency_ids ?? []]),
+    );
+    const allowed = new Set(
+      withoutLoops(
+        graph,
+        task?.id ?? "new-task",
+        items.map((item) => item.id),
+      ),
+    );
+    return items.filter((item) => allowed.has(item.id));
+  }, [projectTasks.data?.items, task?.id]);
+
+  useEffect(() => {
+    if (statuses.some((status) => status.key === form.getValues("status"))) {
+      return;
+    }
+    form.setValue("status", statuses[0]?.key ?? "todo");
+  }, [form, statuses]);
+
+  const handleSubmit = form.handleSubmit(async (values) => {
+    await onSubmit({
+      assignedUserId: values.assignedUserId || null,
+      data: {
+        dependency_ids: values.dependencyIds,
+        description: values.description.trim() || null,
+        due_date: fromCalendarDay(values.dueDate),
+        estimated_hours: values.estimatedHours
+          ? Number(values.estimatedHours)
+          : null,
+        milestone_id: values.milestoneId || null,
+        priority: values.priority,
+        start_date: fromCalendarDay(values.startDate),
+        status: values.status,
+        subtasks: values.subtasks
+          .map((subtask) => ({
+            is_done: subtask.isDone,
+            title: subtask.title.trim(),
+          }))
+          .filter((subtask) => subtask.title),
+        title: values.title.trim(),
+      },
+      projectId: values.projectId,
+    });
+  });
+  const projectField = form.register("projectId", {
+    onChange: () => {
+      // Milestones and prerequisites belong to one project.
+      form.setValue("milestoneId", "");
+      form.setValue("dependencyIds", []);
+    },
+  });
+
+  return (
+    <form className="space-y-4" noValidate onSubmit={handleSubmit}>
+      <Field error={errors.title?.message} id="task-title" label="Titre">
+        <Input
+          aria-describedby={errors.title ? "task-title-error" : undefined}
+          aria-invalid={Boolean(errors.title)}
+          autoFocus
+          id="task-title"
+          {...form.register("title")}
+        />
+      </Field>
+      <Field
+        error={errors.description?.message}
+        id="task-description"
+        label="Description"
+      >
+        <Textarea
+          id="task-description"
+          rows={3}
+          {...form.register("description")}
+        />
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        {task ? null : (
+          <Field
+            error={errors.projectId?.message}
+            id="task-project"
+            label="Projet"
+          >
+            <Select
+              aria-invalid={Boolean(errors.projectId)}
+              id="task-project"
+              {...projectField}
+            >
+              <option value="">Sélectionner un projet</option>
+              {projects.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field id="task-assigned" label="Responsable">
+          <Select id="task-assigned" {...form.register("assignedUserId")}>
+            <option value="">Non attribuée</option>
+            {members.map((member) => (
+              <option key={member.user_id} value={member.user_id}>
+                {getMemberPrimaryLabel(member)}
+              </option>
+            ))}
+            {task?.assigned_user_id &&
+            !members.some(
+              (member) => member.user_id === task.assigned_user_id,
+            ) ? (
+              <option value={task.assigned_user_id}>
+                {task.assigned_user_name ?? "Responsable actuel"}
+              </option>
+            ) : null}
+          </Select>
+        </Field>
+        <Field id="task-status" label="Statut">
+          <Select id="task-status" {...form.register("status")}>
+            {statuses.map((status) => (
+              <option key={status.key} value={status.key}>
+                {status.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field id="task-priority" label="Priorité">
+          <Select id="task-priority" {...form.register("priority")}>
+            {TASK_PRIORITIES.map((priority) => (
+              <option key={priority} value={priority}>
+                {taskPriorityLabels[priority]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field id="task-start-date" label="Début">
+          <Input
+            id="task-start-date"
+            type="date"
+            {...form.register("startDate")}
+          />
+        </Field>
+        <Field
+          error={errors.dueDate?.message}
+          id="task-due-date"
+          label="Échéance"
+        >
+          <Input
+            aria-describedby={
+              errors.dueDate ? "task-due-date-error" : undefined
+            }
+            aria-invalid={Boolean(errors.dueDate)}
+            id="task-due-date"
+            type="date"
+            {...form.register("dueDate")}
+          />
+        </Field>
+        <Field
+          error={errors.estimatedHours?.message}
+          id="task-hours"
+          label="Durée estimée (heures)"
+        >
+          <Input
+            aria-invalid={Boolean(errors.estimatedHours)}
+            id="task-hours"
+            inputMode="numeric"
+            {...form.register("estimatedHours")}
+          />
+        </Field>
+        {milestones.length > 0 ? (
+          <Field id="task-milestone" label="Jalon">
+            <Select id="task-milestone" {...form.register("milestoneId")}>
+              <option value="">Aucun</option>
+              {milestones.map((milestone) => (
+                <option key={milestone.id} value={milestone.id}>
+                  {milestone.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+      </div>
+
+      <SubtaskFields control={form.control} register={form.register} />
+
+      {(projectTasks.data?.items.length ?? 0) > (task ? 1 : 0) ? (
+        <DependencyPicker
+          id="task-dependencies"
+          label="À terminer avant cette tâche"
+          onChange={(ids) => {
+            form.setValue("dependencyIds", ids, { shouldDirty: true });
+          }}
+          options={dependencyOptions}
+          value={dependencyIds}
+        />
+      ) : null}
+
+      <FormError error={error} />
+
+      <DialogFooter>
+        <Button
+          onClick={() => {
+            onOpenChange(false);
+          }}
+          type="button"
+          variant="outline"
+        >
+          Annuler
+        </Button>
+        <Button isLoading={isPending} type="submit">
+          {task ? "Enregistrer" : "Créer la tâche"}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function Field({
+  children,
+  error,
+  id,
+  label,
+}: {
+  children: ReactNode;
+  error?: string | undefined;
+  id: string;
+  label: string;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="text-sm font-medium" htmlFor={id}>
+        {label}
+      </label>
+      {children}
+      {error ? (
+        <p className="text-destructive text-sm" id={`${id}-error`}>
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function SubtaskFields({
+  control,
+  register,
+}: {
+  control: Control<TaskFormValues>;
+  register: UseFormRegister<TaskFormValues>;
+}) {
+  const { append, fields, remove } = useFieldArray({
+    control,
+    name: "subtasks",
+  });
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">Sous-tâches</legend>
+      {fields.map((field, index) => (
+        <div className="flex items-center gap-2" key={field.id}>
+          <Checkbox
+            aria-label={`Sous-tâche ${String(index + 1)} terminée`}
+            {...register(`subtasks.${String(index) as `${number}`}.isDone`)}
+          />
+          <Input
+            aria-label={`Sous-tâche ${String(index + 1)}`}
+            className="flex-1"
+            maxLength={255}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              append({ isDone: false, title: "" });
+            }}
+            {...register(`subtasks.${String(index) as `${number}`}.title`)}
+          />
+          <Button
+            aria-label={`Retirer la sous-tâche ${String(index + 1)}`}
+            className="text-muted-foreground"
+            onClick={() => {
+              remove(index);
+            }}
+            size="icon"
+            type="button"
+            variant="ghost"
+          >
+            <X aria-hidden="true" className="size-4" />
+          </Button>
+        </div>
+      ))}
+      <Button
+        disabled={fields.length >= 50}
+        onClick={() => {
+          append({ isDone: false, title: "" });
+        }}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        <Plus aria-hidden="true" className="size-4" />
+        Ajouter une sous-tâche
+      </Button>
+    </fieldset>
   );
 }

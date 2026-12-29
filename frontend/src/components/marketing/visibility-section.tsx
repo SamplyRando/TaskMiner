@@ -87,12 +87,12 @@ const events: {
 const pillars = [
   {
     description:
-      "Indicateurs, tendances et répartition des priorités, par workspace.",
+      "Indicateurs, tendances et répartition des priorités, par espace de travail.",
     title: "Tableau de bord",
   },
   {
     description:
-      "Chaque événement du workspace, en direct, filtrable par personne ou par type.",
+      "Chaque événement de l’équipe, en direct, filtrable par personne ou par type.",
     title: "Activité",
   },
   {

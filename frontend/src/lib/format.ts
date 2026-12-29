@@ -74,3 +74,53 @@ export function formatRelativeDate(value: string, now = new Date()): string {
   }
   return formatDateTime(value);
 }
+
+/** Local calendar day of the reader, as YYYY-MM-DD. */
+export function getLocalToday(now = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${String(now.getFullYear())}-${month}-${day}`;
+}
+
+/**
+ * Due dates are calendar days stored at 12:00 UTC. Reading them in UTC keeps
+ * the same day everywhere, whatever the reader's time zone.
+ */
+export function toCalendarDay(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : "";
+}
+
+export function fromCalendarDay(day: string): string | null {
+  return day ? `${day}T12:00:00.000Z` : null;
+}
+
+const calendarDate = (value: string): Date =>
+  new Date(`${value.slice(0, 10)}T12:00:00Z`);
+
+export function formatCalendarDay(
+  value: string | null | undefined,
+  style: "long" | "medium" | "short" = "medium",
+): string {
+  if (!value) return "—";
+  const options: Intl.DateTimeFormatOptions =
+    style === "short"
+      ? { day: "numeric", month: "short", timeZone: "UTC" }
+      : { dateStyle: style, timeZone: "UTC" };
+  return new Intl.DateTimeFormat("fr-FR", options).format(calendarDate(value));
+}
+
+/** « Aujourd’hui », « Demain », « Dans 3 jours », « En retard de 2 jours ». */
+export function describeDueDay(value: string, today = getLocalToday()): string {
+  const days = Math.round(
+    (calendarDate(value).getTime() - calendarDate(today).getTime()) /
+      86_400_000,
+  );
+  if (days === 0) return "Aujourd’hui";
+  if (days === 1) return "Demain";
+  if (days < 0) {
+    return `En retard de ${String(-days)} jour${days < -1 ? "s" : ""}`;
+  }
+  return days <= 7
+    ? `Dans ${String(days)} jours`
+    : formatCalendarDay(value, "short");
+}

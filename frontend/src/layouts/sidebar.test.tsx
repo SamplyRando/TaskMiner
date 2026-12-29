@@ -28,7 +28,7 @@ describe("Sidebar TaskMiner AI navigation", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("link", { name: "TaskMiner AI" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Assistant IA" })).toHaveAttribute(
       "href",
       "/app/ai",
     );

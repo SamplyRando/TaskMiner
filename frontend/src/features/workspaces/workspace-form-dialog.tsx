@@ -68,7 +68,9 @@ export function WorkspaceFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {isEditing ? "Modifier le workspace" : "Créer un workspace"}
+            {isEditing
+              ? "Modifier l’espace de travail"
+              : "Créer un espace de travail"}
           </DialogTitle>
           <DialogDescription>
             {isEditing

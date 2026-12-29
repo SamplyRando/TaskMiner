@@ -13,7 +13,7 @@ export const settingsSections = [
   { id: "preferences", label: "Préférences", icon: SlidersHorizontal },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "appearance", label: "Apparence", icon: Brush },
-  { id: "danger", label: "Danger Zone", icon: TriangleAlert },
+  { id: "danger", label: "Actions sensibles", icon: TriangleAlert },
 ] as const;
 
 export type SettingsSection = (typeof settingsSections)[number]["id"];

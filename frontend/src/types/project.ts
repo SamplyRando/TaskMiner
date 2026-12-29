@@ -10,7 +10,23 @@ export type Project = {
   created_at: string;
   updated_at: string;
   task_statuses?: ProjectTaskStatus[];
+  start_date?: string | null;
+  objectives?: string[];
+  milestones?: ProjectMilestone[];
+  task_count?: number;
+  completed_task_count?: number;
 };
+
+export type ProjectMilestone = {
+  id: string;
+  name: string;
+  phase: string | null;
+  description: string | null;
+  due_date: string | null;
+  position: number;
+};
+
+export type ProjectMilestoneInput = Omit<ProjectMilestone, "id" | "position">;
 
 export type ProjectTaskStatus = {
   key: string;
@@ -21,7 +37,7 @@ export type ProjectTaskStatus = {
 
 export type ProjectTemplate = {
   format: "taskminer-project-template";
-  version: 1;
+  version: 1 | 2;
   name: string;
   description: string | null;
   statuses: ProjectTaskStatus[];
@@ -53,6 +69,8 @@ export type ProjectInput = {
   name: string;
   description: string | null;
   due_date: string | null;
+  start_date?: string | null;
+  objectives?: string[];
 };
 
 export type ProjectSort =

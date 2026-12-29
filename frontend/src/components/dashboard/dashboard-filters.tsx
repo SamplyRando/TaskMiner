@@ -38,9 +38,9 @@ export const DashboardFilters = memo(function DashboardFilters({
         Filtres
       </div>
       <label className="space-y-1.5 text-sm font-medium">
-        <span>Workspace</span>
+        <span>Espace de travail</span>
         <Select
-          aria-label="Filtrer par workspace"
+          aria-label="Filtrer par espace de travail"
           onChange={(event) => {
             const workspaceId = event.target.value;
             const nextFilters = { ...filters };

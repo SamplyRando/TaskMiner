@@ -1,8 +1,9 @@
-import { ChevronDown, LogOut, Menu, UserRound } from "lucide-react";
+import { ChevronDown, LogOut, Menu, Settings, UserRound } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { NotificationCenter } from "@/features/notifications/notification-center";
-import { WorkspaceSelector } from "@/components/workspace-selector";
+import { WorkspaceSwitcher } from "@/features/workspaces/workspace-switcher";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,7 +17,6 @@ import type { Workspace } from "@/types/workspace";
 
 type TopbarProps = {
   activeWorkspaceId: string | null;
-  isWorkspacePending: boolean;
   onMenuClick: () => void;
   onWorkspaceChange: (workspaceId: string) => void;
   workspaces: Workspace[];
@@ -24,7 +24,6 @@ type TopbarProps = {
 
 export function Topbar({
   activeWorkspaceId,
-  isWorkspacePending,
   onMenuClick,
   onWorkspaceChange,
   workspaces,
@@ -53,12 +52,9 @@ export function Topbar({
       >
         <Menu aria-hidden="true" className="size-5" />
       </Button>
-      <WorkspaceSelector
-        compact
-        disabled={isWorkspacePending}
-        id="topbar-active-workspace"
-        onValueChange={onWorkspaceChange}
-        value={activeWorkspaceId}
+      <WorkspaceSwitcher
+        activeWorkspaceId={activeWorkspaceId}
+        onWorkspaceChange={onWorkspaceChange}
         workspaces={workspaces}
       />
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -115,6 +111,12 @@ export function Topbar({
               </span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link to="/app/settings">
+                <Settings aria-hidden="true" className="size-4" />
+                Paramètres
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={logout}>
               <LogOut aria-hidden="true" className="size-4" />
               Se déconnecter

@@ -118,7 +118,7 @@ describe("SettingsPage", () => {
     expect(await screen.findByDisplayValue("Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByDisplayValue("ada@example.com")).toBeDisabled();
     expect(screen.getByText("AL")).toHaveClass("size-20", "sm:size-28");
-    expect(screen.getByText("owner")).toBeInTheDocument();
+    expect(screen.getByText("Propriétaire")).toBeInTheDocument();
     expect(
       screen.getByRole("navigation", { name: "Sections des paramètres" }),
     ).toHaveClass("max-w-full", "overflow-x-auto");
@@ -307,7 +307,7 @@ describe("SettingsPage", () => {
       "SUPPRIMER",
     );
     await user.click(
-      screen.getByRole("button", { name: "Supprimer le workspace" }),
+      screen.getByRole("button", { name: "Supprimer l’espace de travail" }),
     );
 
     await waitFor(() => {
@@ -321,7 +321,7 @@ describe("SettingsPage", () => {
     });
     expect(
       await screen.findByText(
-        "Workspace « Workspace Alpha » supprimé. « Workspace restant » est maintenant actif.",
+        "Espace de travail « Workspace Alpha » supprimé. « Workspace restant » est maintenant actif.",
       ),
     ).toBeInTheDocument();
   });
@@ -349,13 +349,11 @@ describe("SettingsPage", () => {
       "SUPPRIMER",
     );
     await user.click(
-      screen.getByRole("button", { name: "Supprimer le workspace" }),
+      screen.getByRole("button", { name: "Supprimer l’espace de travail" }),
     );
 
     expect(
-      await screen.findByText(
-        "Ce workspace possède encore un abonnement actif. Annulez d’abord l’abonnement et attendez sa date de fin avant de supprimer le workspace.",
-      ),
+      await screen.findByText(/possède encore un abonnement/),
     ).toBeInTheDocument();
     expect(useWorkspaceStore.getState().activeWorkspaceId).toBe(
       workspaceFixture.id,

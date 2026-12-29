@@ -4,6 +4,8 @@ import type {
   Project,
   ProjectInput,
   ProjectListParams,
+  ProjectMilestone,
+  ProjectMilestoneInput,
   ProjectTaskStatus,
   ProjectTemplate,
 } from "@/types/project";
@@ -16,6 +18,41 @@ export const listProjects = async (
     { params },
   );
   return response.data;
+};
+
+export const getProject = async (projectId: string): Promise<Project> => {
+  const response = await apiClient.get<Project>(`/projects/${projectId}`);
+  return response.data;
+};
+
+export const createProjectMilestone = async (
+  projectId: string,
+  data: ProjectMilestoneInput,
+): Promise<ProjectMilestone> => {
+  const response = await apiClient.post<ProjectMilestone>(
+    `/projects/${projectId}/milestones`,
+    data,
+  );
+  return response.data;
+};
+
+export const updateProjectMilestone = async (
+  projectId: string,
+  milestoneId: string,
+  data: Partial<ProjectMilestoneInput>,
+): Promise<ProjectMilestone> => {
+  const response = await apiClient.patch<ProjectMilestone>(
+    `/projects/${projectId}/milestones/${milestoneId}`,
+    data,
+  );
+  return response.data;
+};
+
+export const deleteProjectMilestone = async (
+  projectId: string,
+  milestoneId: string,
+): Promise<void> => {
+  await apiClient.delete(`/projects/${projectId}/milestones/${milestoneId}`);
 };
 
 export const createProject = async (

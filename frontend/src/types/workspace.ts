@@ -23,6 +23,7 @@ export type RecoverableWorkspace = {
 };
 
 export type AssignableWorkspaceMember = {
+  member_id?: string;
   user_id: string;
   email: string;
   full_name: string | null;
@@ -31,4 +32,18 @@ export type AssignableWorkspaceMember = {
 
 export type AssignableWorkspaceMemberList = {
   items: AssignableWorkspaceMember[];
+};
+
+export type DefaultWorkspaceInvitation = {
+  token: string;
+  workspace_name: string;
+  role: WorkspaceRole;
+  invited_by_name: string | null;
+};
+
+export type DefaultWorkspaceResult = {
+  status: "ready" | "created" | "invitation_pending" | "workspace_deleted";
+  workspace: Workspace | null;
+  invitations: DefaultWorkspaceInvitation[];
+  recoverable: RecoverableWorkspace[];
 };

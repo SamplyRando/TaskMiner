@@ -1,4 +1,5 @@
 import { CheckCircle2, Info, X, XCircle } from "lucide-react";
+import { useEffect, useEffectEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,18 @@ export function NoticeToast({
   notice,
   onDismiss,
 }: NoticeToastProps) {
+  const dismiss = useEffectEvent(onDismiss);
+  useEffect(() => {
+    // Errors stay until they are read.
+    if (!notice || notice.type === "error") return undefined;
+    const timeout = window.setTimeout(() => {
+      dismiss();
+    }, 6_000);
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [notice]);
+
   if (!notice) return null;
   const Icon = iconByType[notice.type];
 

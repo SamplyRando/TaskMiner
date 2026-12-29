@@ -34,7 +34,7 @@ const commitments: { description: string; icon: LucideIcon; title: string }[] =
     },
     {
       description:
-        "Les requêtes TaskMiner AI restantes sont affichées dans l’application, pour chaque workspace.",
+        "Les requêtes TaskMiner AI restantes sont affichées dans l’application, pour chaque espace de travail.",
       icon: Gauge,
       title: "Une consommation lisible",
     },

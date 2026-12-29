@@ -33,3 +33,27 @@ export const planCatalog: Record<PlanCode, PlanCatalogEntry> = {
 };
 
 export const VAT_NOTICE = "TVA non applicable, art. 293 B du CGI.";
+
+export const formatPlanNumber = (value: number): string =>
+  value.toLocaleString("fr-FR");
+
+export type PlanComparisonRow = { free: string; label: string; pro: string };
+
+/** Differences between the two offers, derived from the catalogue only. */
+export const planComparison: PlanComparisonRow[] = [
+  {
+    free: formatPlanNumber(planCatalog.free.limits.projects),
+    label: "Projets",
+    pro: formatPlanNumber(planCatalog.pro.limits.projects),
+  },
+  {
+    free: formatPlanNumber(planCatalog.free.limits.members),
+    label: "Membres",
+    pro: formatPlanNumber(planCatalog.pro.limits.members),
+  },
+  {
+    free: formatPlanNumber(planCatalog.free.limits.ai_requests_per_month),
+    label: "Requêtes IA par mois",
+    pro: formatPlanNumber(planCatalog.pro.limits.ai_requests_per_month),
+  },
+];

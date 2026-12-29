@@ -3,14 +3,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createWorkspace,
   deleteWorkspace,
+  ensureDefaultWorkspace,
   listAssignableWorkspaceMembers,
   listRecoverableWorkspaces,
   listWorkspaces,
   restoreWorkspace,
   updateWorkspace,
+  updateWorkspaceMemberRole,
 } from "@/api/workspace";
 import { subscriptionKeys } from "@/features/subscriptions/hooks";
 import { useWorkspaceStore } from "@/store/workspace-store";
+import type { WorkspaceRole } from "@/types/permissions";
 import type { Workspace, WorkspaceInput } from "@/types/workspace";
 
 export const workspaceKeys = {
@@ -18,6 +21,7 @@ export const workspaceKeys = {
   list: () => [...workspaceKeys.all, "list"] as const,
   assignableMembers: (workspaceId: string) =>
     [...workspaceKeys.all, workspaceId, "assignable-members"] as const,
+  defaultWorkspace: () => [...workspaceKeys.all, "ensure-default"] as const,
   recoverable: () => [...workspaceKeys.all, "recoverable"] as const,
 };
 
@@ -32,6 +36,55 @@ export const useRecoverableWorkspaces = () =>
     queryKey: workspaceKeys.recoverable(),
     queryFn: listRecoverableWorkspaces,
   });
+
+/**
+ * First-run bootstrap. Modelled as a query because the endpoint is idempotent:
+ * React Query then deduplicates remounts and StrictMode double effects.
+ */
+export const useDefaultWorkspace = (enabled: boolean) => {
+  const queryClient = useQueryClient();
+  return useQuery({
+    enabled,
+    gcTime: 0,
+    queryFn: async () => {
+      const result = await ensureDefaultWorkspace();
+      if (result.workspace) {
+        await queryClient.invalidateQueries({ queryKey: workspaceKeys.list() });
+      }
+      return result;
+    },
+    queryKey: workspaceKeys.defaultWorkspace(),
+    staleTime: Infinity,
+  });
+};
+
+export const useForceDefaultWorkspace = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => ensureDefaultWorkspace(true),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.list() });
+    },
+  });
+};
+
+export const useUpdateWorkspaceMemberRole = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      memberId,
+      role,
+      workspaceId,
+    }: {
+      memberId: string;
+      role: WorkspaceRole;
+      workspaceId: string;
+    }) => updateWorkspaceMemberRole(workspaceId, memberId, role),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+    },
+  });
+};
 
 export const useAssignableWorkspaceMembers = (
   workspaceId: string | null,

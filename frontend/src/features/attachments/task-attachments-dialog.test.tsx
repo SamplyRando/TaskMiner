@@ -236,7 +236,7 @@ describe("TaskAttachmentsDialog", () => {
 
     expect(
       await screen.findByText(
-        "Le quota de stockage des pièces jointes du workspace est dépassé.",
+        "Le quota de stockage des pièces jointes est dépassé.",
       ),
     ).toBeInTheDocument();
   });

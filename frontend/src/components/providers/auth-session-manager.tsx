@@ -1,7 +1,8 @@
 import { useEffect, type PropsWithChildren } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { Spinner } from "@/components/ui/spinner";
+import { authStateWithDestination } from "@/features/auth/redirect";
 import { AUTH_UNAUTHORIZED_EVENT } from "@/lib/auth-events";
 import { useAuthStore } from "@/store/auth-store";
 
@@ -9,6 +10,7 @@ export function AuthSessionManager({ children }: PropsWithChildren) {
   const hydrate = useAuthStore((state) => state.hydrate);
   const isHydrated = useAuthStore((state) => state.isHydrated);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     void hydrate();
@@ -16,14 +18,18 @@ export function AuthSessionManager({ children }: PropsWithChildren) {
 
   useEffect(() => {
     const handleUnauthorized = () => {
-      void navigate("/login", { replace: true });
+      // Keep the current page so that signing in again returns to it.
+      void navigate("/login", {
+        replace: true,
+        state: authStateWithDestination(location),
+      });
     };
 
     window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
     return () => {
       window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
     };
-  }, [navigate]);
+  }, [location, navigate]);
 
   if (!isHydrated) {
     return (

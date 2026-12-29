@@ -228,14 +228,12 @@ describe("ActivityPage", () => {
   });
 
   it("reloads history and SSE when the active workspace changes", async () => {
-    const user = userEvent.setup();
     renderWithQuery(<ActivityPage />);
     await screen.findByText("Tâche créée : Préparer la mise en production");
 
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Workspace actif" }),
-      secondWorkspace.id,
-    );
+    act(() => {
+      useWorkspaceStore.setState({ activeWorkspaceId: secondWorkspace.id });
+    });
 
     await waitFor(() => {
       expect(mockedListActivities).toHaveBeenLastCalledWith(
@@ -251,11 +249,13 @@ describe("ActivityPage", () => {
     });
   });
 
-  it("renders the no-workspace state without opening SSE", async () => {
+  it("opens no stream without a workspace", async () => {
     mockedListWorkspaces.mockResolvedValue([]);
     renderWithQuery(<ActivityPage />);
 
-    expect(await screen.findByText("Aucun workspace")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockedListWorkspaces).toHaveBeenCalled();
+    });
     expect(mockedConnectStream).not.toHaveBeenCalled();
   });
 });

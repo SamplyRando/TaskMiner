@@ -9,7 +9,7 @@ describe("AIGenerationStatus", () => {
     vi.restoreAllMocks();
   });
 
-  it("cycles through honest planning stages without showing a percentage", () => {
+  it("moves through planning stages without a percentage and stops at the last", () => {
     vi.useFakeTimers();
     vi.spyOn(window, "matchMedia").mockImplementation(
       () => ({ matches: false }) as MediaQueryList,
@@ -21,9 +21,13 @@ describe("AIGenerationStatus", () => {
     expect(container.querySelector(".bg-linear-to-br")).toBeNull();
     expect(container.querySelector(".animate-pulse")).toBeNull();
     act(() => {
-      vi.advanceTimersByTime(1_800);
+      vi.advanceTimersByTime(3_000);
     });
     expect(screen.getAllByText("Structuration du projet")).toHaveLength(2);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getAllByText("Préparation du plan")).toHaveLength(2);
   });
 
   it("keeps a stable complete loading state with reduced motion", () => {
@@ -38,7 +42,7 @@ describe("AIGenerationStatus", () => {
     });
     expect(screen.getAllByText("Lecture du projet")).toHaveLength(2);
     expect(
-      screen.getByText("TaskMiner AI prépare votre brouillon"),
+      screen.getByText("Les modifications se préparent"),
     ).toBeInTheDocument();
   });
 });

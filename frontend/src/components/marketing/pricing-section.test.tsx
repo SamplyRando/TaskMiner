@@ -20,10 +20,10 @@ describe("PricingSection", () => {
 
     expect(within(free).getByText("0 €")).toBeInTheDocument();
     expect(
-      within(free).getByText("3 membres par workspace"),
+      within(free).getByText("3 membres par espace de travail"),
     ).toBeInTheDocument();
     expect(
-      within(free).getByText("5 projets par workspace"),
+      within(free).getByText("5 projets par espace de travail"),
     ).toBeInTheDocument();
     expect(
       within(free).getByText("25 requêtes TaskMiner AI par mois"),
@@ -31,13 +31,13 @@ describe("PricingSection", () => {
 
     expect(within(pro).getByText("12 €")).toBeInTheDocument();
     expect(
-      within(pro).getByText("par mois et par workspace"),
+      within(pro).getByText("par mois et par espace de travail"),
     ).toBeInTheDocument();
     expect(
-      within(pro).getByText("15 membres par workspace"),
+      within(pro).getByText("15 membres par espace de travail"),
     ).toBeInTheDocument();
     expect(
-      within(pro).getByText("50 projets par workspace"),
+      within(pro).getByText("50 projets par espace de travail"),
     ).toBeInTheDocument();
     expect(
       within(pro).getByText("500 requêtes TaskMiner AI par mois"),
@@ -70,7 +70,7 @@ describe("PricingSection", () => {
     ).toHaveAttribute("href", "/register");
     expect(
       screen.getByText(
-        "Le propriétaire du workspace passe ensuite à Pro depuis l’application, quand il le souhaite.",
+        "Le propriétaire de l’espace passe ensuite à Pro depuis l’application, quand il le souhaite.",
       ),
     ).toBeInTheDocument();
     expect(

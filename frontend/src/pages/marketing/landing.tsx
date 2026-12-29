@@ -13,6 +13,7 @@ import { MarketingFooter } from "@/components/marketing/marketing-footer";
 import { PricingSection } from "@/components/marketing/pricing-section";
 import { ProblemSection } from "@/components/marketing/problem-section";
 import { VisibilitySection } from "@/components/marketing/visibility-section";
+import { countPublicEvent } from "@/lib/product-events";
 
 export const LANDING_TITLE = "TaskMiner — Gestion de projet assistée par IA";
 
@@ -26,6 +27,7 @@ export function LandingPage() {
   // it after an in-app navigation from another public page.
   useEffect(() => {
     document.title = LANDING_TITLE;
+    countPublicEvent("landing_page_view");
   }, []);
 
   return (

@@ -37,7 +37,7 @@ describe("advanced dashboard components", () => {
     );
 
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "Filtrer par workspace" }),
+      screen.getByRole("combobox", { name: "Filtrer par espace de travail" }),
       workspace.id,
     );
     expect(onChange).toHaveBeenLastCalledWith({

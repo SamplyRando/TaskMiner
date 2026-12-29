@@ -62,11 +62,11 @@ describe("TaskMiner AI API", () => {
 
     await expect(generateProjectPlan(request)).resolves.toEqual(aiPlanFixture);
     expect(post).toHaveBeenCalledWith("/ai/project-plan", request, {
-      timeout: 60_000,
+      timeout: 105_000,
     });
   });
 
-  it("keeps project-plan apply on the normal client timeout", async () => {
+  it("gives the creation of a whole project a longer timeout", async () => {
     const post = vi
       .spyOn(apiClient, "post")
       .mockResolvedValue({ data: aiApplyFixture });
@@ -92,7 +92,9 @@ describe("TaskMiner AI API", () => {
     };
 
     await expect(applyProjectPlan(request)).resolves.toEqual(aiApplyFixture);
-    expect(post).toHaveBeenCalledWith("/ai/project-plan/apply", request);
+    expect(post).toHaveBeenCalledWith("/ai/project-plan/apply", request, {
+      timeout: 30_000,
+    });
   });
 
   it("generates a read-only project change plan", async () => {
@@ -109,7 +111,7 @@ describe("TaskMiner AI API", () => {
       aiChangePlanFixture,
     );
     expect(post).toHaveBeenCalledWith("/ai/project-change-plan", request, {
-      timeout: 60_000,
+      timeout: 105_000,
     });
   });
 

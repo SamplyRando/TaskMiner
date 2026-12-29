@@ -1,5 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -53,6 +54,26 @@ const mockedListWorkspaces = vi.mocked(listWorkspaces);
 const mockedPermissions = vi.mocked(getWorkspacePermissions);
 const mockedSubscription = vi.mocked(getWorkspaceSubscription);
 
+function CurrentPath() {
+  return <output data-testid="path">{useLocation().pathname}</output>;
+}
+
+const renderPage = () =>
+  renderWithQuery(
+    <MemoryRouter initialEntries={["/app/projects"]}>
+      <ProjectsPage />
+      <CurrentPath />
+    </MemoryRouter>,
+  );
+
+const openActions = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(
+    await screen.findByRole("button", {
+      name: `Actions pour ${projectFixture.name}`,
+    }),
+  );
+};
+
 describe("ProjectsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -80,7 +101,7 @@ describe("ProjectsPage", () => {
   });
 
   it("loads projects with server pagination and sorting", async () => {
-    renderWithQuery(<ProjectsPage />);
+    renderPage();
 
     expect(await screen.findByText(projectFixture.name)).toBeInTheDocument();
     expect(mockedListProjects).toHaveBeenCalledWith({
@@ -91,8 +112,7 @@ describe("ProjectsPage", () => {
     });
   });
 
-  it("switches project, permission and quota context from owner to member and back", async () => {
-    const user = userEvent.setup();
+  it("follows the projects and permissions of the active workspace", async () => {
     const invitedWorkspace = {
       ...workspaceFixture,
       id: "00000000-0000-4000-8000-000000000012",
@@ -159,58 +179,44 @@ describe("ProjectsPage", () => {
       ),
     );
 
-    renderWithQuery(<ProjectsPage />);
+    renderPage();
 
-    const selector = await screen.findByRole("combobox", {
-      name: "Workspace actif",
-    });
     expect(await screen.findByText(projectFixture.name)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Nouveau projet" }),
+      await screen.findByRole("button", { name: "Nouveau projet" }),
     ).toBeEnabled();
 
-    await user.selectOptions(selector, invitedWorkspace.id);
+    act(() => {
+      useWorkspaceStore.setState({ activeWorkspaceId: invitedWorkspace.id });
+    });
     expect(await screen.findByText(invitedProject.name)).toBeInTheDocument();
     expect(screen.queryByText(projectFixture.name)).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Limite de 50 projets atteinte pour le plan Pro."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Nouveau projet" }),
-    ).toBeDisabled();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Nouveau projet" }),
+      ).toBeNull();
+    });
 
-    await user.selectOptions(selector, workspaceFixture.id);
+    act(() => {
+      useWorkspaceStore.setState({ activeWorkspaceId: workspaceFixture.id });
+    });
     expect(await screen.findByText(projectFixture.name)).toBeInTheDocument();
     expect(screen.queryByText(invitedProject.name)).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Nouveau projet" }),
+      await screen.findByRole("button", { name: "Nouveau projet" }),
     ).toBeEnabled();
     expect(mockedPermissions).toHaveBeenCalledWith(invitedWorkspace.id);
     expect(mockedSubscription).toHaveBeenCalledWith(invitedWorkspace.id);
   });
 
-  it("creates a project and invalidates the list", async () => {
+  it("creates a project and opens it", async () => {
     const user = userEvent.setup();
-    const createdProject = {
+    mockedCreateProject.mockResolvedValue({
       ...projectFixture,
       id: "00000000-0000-4000-8000-000000000011",
       name: "Projet Beta",
-    };
-    mockedCreateProject.mockResolvedValue(createdProject);
-    mockedListProjects
-      .mockResolvedValueOnce({
-        items: [projectFixture],
-        limit: 20,
-        skip: 0,
-        total: 1,
-      })
-      .mockResolvedValue({
-        items: [createdProject, projectFixture],
-        limit: 20,
-        skip: 0,
-        total: 2,
-      });
-    renderWithQuery(<ProjectsPage />);
+    });
+    renderPage();
 
     await screen.findByText(projectFixture.name);
     await user.click(screen.getByRole("button", { name: "Nouveau projet" }));
@@ -218,20 +224,24 @@ describe("ProjectsPage", () => {
       screen.getByRole("textbox", { name: "Nom" }),
       "Projet Beta",
     );
-    await user.type(screen.getByLabelText("Échéance"), "2030-12-31");
-    await user.click(screen.getByRole("button", { name: "Créer" }));
+    await user.type(screen.getByLabelText("Livraison"), "2030-12-31");
+    await user.click(screen.getByRole("button", { name: "Créer le projet" }));
 
     await waitFor(() => {
       expect(mockedCreateProject).toHaveBeenCalledWith(
         {
           description: null,
-          due_date: "2030-12-31T00:00:00.000Z",
+          due_date: "2030-12-31T12:00:00.000Z",
           name: "Projet Beta",
+          objectives: [],
+          start_date: null,
         },
         workspaceFixture.id,
       );
+      expect(screen.getByTestId("path")).toHaveTextContent(
+        "/app/projects/00000000-0000-4000-8000-000000000011",
+      );
     });
-    expect(await screen.findByText("Projet Beta")).toBeInTheDocument();
   });
 
   it("keeps shared projects readable without exposing mutations to viewers", async () => {
@@ -247,22 +257,11 @@ describe("ProjectsPage", () => {
       role: "viewer",
     });
 
-    renderWithQuery(<ProjectsPage />);
+    renderPage();
 
     expect(await screen.findByText(projectFixture.name)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Nouveau projet" }),
-    ).toBeDisabled();
-    expect(
-      screen.queryByRole("button", {
-        name: `Modifier ${projectFixture.name}`,
-      }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", {
-        name: `Supprimer ${projectFixture.name}`,
-      }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nouveau projet" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions pour/ })).toBeNull();
   });
 
   it("disables project creation when the backend summary reports the limit", async () => {
@@ -271,10 +270,10 @@ describe("ProjectsPage", () => {
       usage: { ...freeSubscriptionFixture.usage, projects: 5 },
     });
 
-    renderWithQuery(<ProjectsPage />);
+    renderPage();
 
     expect(
-      await screen.findByText(/Limite de 5 projets atteinte/),
+      await screen.findByText(/Les 5 projets de cette offre sont utilisés/),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Nouveau projet" }),
@@ -289,13 +288,11 @@ describe("ProjectsPage", () => {
       label: "Validation",
       position: 3,
     });
-    renderWithQuery(<ProjectsPage />);
+    renderPage();
 
-    await screen.findByText(projectFixture.name);
+    await openActions(user);
     await user.click(
-      screen.getByRole("button", {
-        name: `Configurer le workflow de ${projectFixture.name}`,
-      }),
+      screen.getByRole("menuitem", { name: "Statuts des tâches" }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Nouveau statut" }),
@@ -318,12 +315,10 @@ describe("ProjectsPage", () => {
       name: "Projet Alpha (copie)",
     });
     mockedImportProjectTemplate.mockResolvedValue(projectFixture);
-    renderWithQuery(<ProjectsPage />);
+    renderPage();
 
-    await screen.findByText(projectFixture.name);
-    await user.click(
-      screen.getByRole("button", { name: `Dupliquer ${projectFixture.name}` }),
-    );
+    await openActions(user);
+    await user.click(screen.getByRole("menuitem", { name: "Dupliquer" }));
     await waitFor(() => {
       expect(mockedDuplicateProject).toHaveBeenCalledWith(
         projectFixture.id,

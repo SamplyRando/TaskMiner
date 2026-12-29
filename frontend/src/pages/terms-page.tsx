@@ -160,7 +160,10 @@ export function TermsPage() {
         </LegalPlaceholder>
       </LegalSection>
 
-      <LegalSection title="10. Droit de rétractation des consommateurs">
+      <LegalSection
+        id="retractation"
+        title="10. Droit de rétractation des consommateurs"
+      >
         <p>
           Pour les consommateurs uniquement, un contrat de service conclu à
           distance bénéficie en principe d’un délai légal de rétractation de 14

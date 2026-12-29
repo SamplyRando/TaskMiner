@@ -5,6 +5,8 @@ import type {
   AIApplyProjectChangePlanResponse,
   AIApplyProjectPlanRequest,
   AIApplyProjectPlanResponse,
+  AIPlanScheduleRequest,
+  AIPlanScheduleResponse,
   AIProjectChangePlanRequest,
   AIProjectChangePlanResponse,
   AIProjectPlanRequest,
@@ -12,7 +14,10 @@ import type {
   AIWorkspaceUsage,
 } from "@/types/ai";
 
-const AI_GENERATION_TIMEOUT_MS = 60_000;
+// The server allows one corrective retry; the client must outlive it so that a
+// slow success is never reported as a failure.
+const AI_GENERATION_TIMEOUT_MS = 105_000;
+const AI_APPLY_TIMEOUT_MS = 30_000;
 
 export const getAICapabilities = async (): Promise<AICapabilities> => {
   const response = await apiClient.get<AICapabilities>("/ai/capabilities");
@@ -39,12 +44,24 @@ export const generateProjectPlan = async (
   return response.data;
 };
 
+/** Recomputes dates from durations and dependencies. Uses no AI credit. */
+export const scheduleProjectPlan = async (
+  data: AIPlanScheduleRequest,
+): Promise<AIPlanScheduleResponse> => {
+  const response = await apiClient.post<AIPlanScheduleResponse>(
+    "/ai/project-plan/schedule",
+    data,
+  );
+  return response.data;
+};
+
 export const applyProjectPlan = async (
   data: AIApplyProjectPlanRequest,
 ): Promise<AIApplyProjectPlanResponse> => {
   const response = await apiClient.post<AIApplyProjectPlanResponse>(
     "/ai/project-plan/apply",
     data,
+    { timeout: AI_APPLY_TIMEOUT_MS },
   );
   return response.data;
 };

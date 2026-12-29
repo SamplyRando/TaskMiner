@@ -3,18 +3,27 @@ import { z } from "zod";
 import { TASK_PRIORITIES } from "@/types/task";
 import type { AIChangeField } from "@/types/ai";
 
-export const aiProjectPlannerSchema = z.object({
-  workspaceId: z.string().min(1, "Sélectionnez un workspace."),
-  projectId: z.string(),
-  targetDate: z.string(),
-  prompt: z
-    .string()
-    .trim()
-    .min(10, "Décrivez votre projet en au moins 10 caractères.")
-    .max(5_000, "Le brief ne peut pas dépasser 5 000 caractères."),
-});
+export const projectBriefSchema = z
+  .object({
+    projectId: z.string(),
+    prompt: z
+      .string()
+      .trim()
+      .min(10, "Décrivez votre projet en quelques mots de plus.")
+      .max(5_000, "Le brief ne peut pas dépasser 5 000 caractères."),
+    startDate: z.string(),
+    targetDate: z.string(),
+  })
+  .refine(
+    ({ startDate, targetDate }) =>
+      !startDate || !targetDate || startDate <= targetDate,
+    {
+      message: "La livraison doit suivre le démarrage.",
+      path: ["targetDate"],
+    },
+  );
 
-export type AIProjectPlannerFormValues = z.infer<typeof aiProjectPlannerSchema>;
+export type ProjectBriefValues = z.infer<typeof projectBriefSchema>;
 
 const aiReviewedTaskSchema = z.object({
   assignedUserId: z.string().nullable(),
@@ -24,15 +33,36 @@ const aiReviewedTaskSchema = z.object({
   description: z.string(),
   priority: z.enum(TASK_PRIORITIES),
   status: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  startDate: z.string(),
   dueDate: z.string(),
+  estimatedHours: z.string(),
+  /** One step per line: a single field is faster to edit than a list. */
+  subtasks: z.string(),
   milestone: z.string(),
   dependsOn: z.array(z.number().int().positive()),
 });
+
+const aiReviewedMilestoneSchema = z.object({
+  name: z.string(),
+  phase: z.string(),
+  description: z.string(),
+  dueDate: z.string(),
+});
+
+export const splitLines = (value: string): string[] =>
+  value
+    .split("\n")
+    .map((line) => line.replace(/^[-•*]\s+/, "").trim())
+    .filter(Boolean);
 
 export const aiPlanReviewDraftSchema = z.object({
   createProject: z.boolean(),
   projectName: z.string(),
   projectDescription: z.string(),
+  objectives: z.string(),
+  startDate: z.string(),
+  targetDate: z.string(),
+  milestones: z.array(aiReviewedMilestoneSchema).max(50),
   tasks: z.array(aiReviewedTaskSchema).min(1).max(50),
 });
 
@@ -53,6 +83,28 @@ export const aiPlanReviewSchema = aiPlanReviewDraftSchema.superRefine(
           path: ["projectName"],
         });
       }
+    }
+
+    if (
+      splitLines(values.objectives).length > 10 ||
+      splitLines(values.objectives).some((line) => line.length > 500)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "10 objectifs au maximum, 500 caractères chacun.",
+        path: ["objectives"],
+      });
+    }
+    if (
+      values.startDate &&
+      values.targetDate &&
+      values.startDate > values.targetDate
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "La livraison doit suivre le démarrage.",
+        path: ["targetDate"],
+      });
     }
 
     const selectedTasks = values.tasks.filter((task) => task.selected);
@@ -86,6 +138,29 @@ export const aiPlanReviewSchema = aiPlanReviewDraftSchema.superRefine(
           path: ["tasks", index, "description"],
         });
       }
+      const hours = task.estimatedHours.trim();
+      if (hours && !/^(?:[1-9]\d{0,2}|1\d{3}|2000)$/.test(hours)) {
+        context.addIssue({
+          code: "custom",
+          message: "Indiquez un nombre d’heures entre 1 et 2 000.",
+          path: ["tasks", index, "estimatedHours"],
+        });
+      }
+      if (task.startDate && task.dueDate && task.startDate > task.dueDate) {
+        context.addIssue({
+          code: "custom",
+          message: "L’échéance doit suivre la date de début.",
+          path: ["tasks", index, "dueDate"],
+        });
+      }
+      const steps = splitLines(task.subtasks);
+      if (steps.length > 50 || steps.some((step) => step.length > 255)) {
+        context.addIssue({
+          code: "custom",
+          message: "50 sous-tâches au maximum, 255 caractères chacune.",
+          path: ["tasks", index, "subtasks"],
+        });
+      }
       if (task.milestone.length > 255) {
         context.addIssue({
           code: "custom",
@@ -100,7 +175,6 @@ export const aiPlanReviewSchema = aiPlanReviewDraftSchema.superRefine(
 export type AIPlanReviewValues = z.infer<typeof aiPlanReviewSchema>;
 
 export const aiProjectChangeFormSchema = z.object({
-  workspaceId: z.string().min(1, "Sélectionnez un workspace."),
   projectId: z.string().min(1, "Sélectionnez un projet."),
   instruction: z
     .string()

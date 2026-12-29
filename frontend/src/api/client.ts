@@ -1,12 +1,10 @@
 import axios from "axios";
 
+import { GENERIC_ERROR_MESSAGE, translateApiMessage } from "@/lib/api-messages";
+
 type ApiErrorPayload = {
   detail?: unknown;
   message?: unknown;
-};
-
-type ValidationErrorItem = {
-  msg?: unknown;
 };
 
 type ApiAuthHandlers = {
@@ -36,49 +34,29 @@ export class ApiError extends Error {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const getValidationMessage = (detail: unknown): string | null => {
-  if (!Array.isArray(detail)) {
-    return null;
-  }
+const getDetail = (data: unknown): unknown =>
+  isRecord(data) ? (data as ApiErrorPayload).detail : undefined;
 
-  const messages = detail
-    .map((item: unknown) => {
-      if (!isRecord(item)) {
-        return null;
-      }
-      const validationItem = item as ValidationErrorItem;
-      return typeof validationItem.msg === "string" ? validationItem.msg : null;
-    })
-    .filter((message): message is string => message !== null);
-
-  return messages.length > 0 ? messages.join(" ") : null;
+export const getErrorCode = (data: unknown): string | null => {
+  const detail = getDetail(data);
+  return isRecord(detail) && typeof detail.code === "string"
+    ? detail.code
+    : null;
 };
 
-const getErrorMessage = (data: unknown): string => {
-  if (!isRecord(data)) {
-    return "Une erreur inattendue est survenue.";
+/** Raw API wording, for the rare branches that depend on it. */
+export const getRawErrorMessage = (data: unknown): string | null => {
+  const detail = getDetail(data);
+  if (typeof detail === "string") return detail;
+  if (isRecord(detail) && typeof detail.message === "string") {
+    return detail.message;
   }
-
-  const payload = data as ApiErrorPayload;
-  if (typeof payload.detail === "string") {
-    return payload.detail;
-  }
-
-  if (isRecord(payload.detail) && typeof payload.detail.message === "string") {
-    return payload.detail.message;
-  }
-
-  const validationMessage = getValidationMessage(payload.detail);
-  if (validationMessage) {
-    return validationMessage;
-  }
-
-  if (typeof payload.message === "string") {
-    return payload.message;
-  }
-
-  return "Une erreur inattendue est survenue.";
+  const message = isRecord(data) ? (data as ApiErrorPayload).message : null;
+  return typeof message === "string" ? message : null;
 };
+
+const getErrorMessage = (data: unknown, status: number): string =>
+  translateApiMessage(getRawErrorMessage(data), getErrorCode(data), status);
 
 export const configureApiAuth = (handlers: ApiAuthHandlers): void => {
   authHandlers = handlers;
@@ -106,13 +84,17 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
     if (!axios.isAxiosError(error)) {
-      return Promise.reject(
-        new ApiError("Une erreur inattendue est survenue."),
-      );
+      return Promise.reject(new ApiError(GENERIC_ERROR_MESSAGE));
     }
 
     const status = error.response?.status;
-    if (status === 401 && authHandlers.getAccessToken()) {
+    // A refused Google credential is also a 401 but says nothing about the
+    // TaskMiner session: it must not sign the user out.
+    if (
+      status === 401 &&
+      authHandlers.getAccessToken() &&
+      !getErrorCode(error.response?.data)?.startsWith("google_")
+    ) {
       authHandlers.onUnauthorized();
     }
 
@@ -136,7 +118,7 @@ apiClient.interceptors.response.use(
 
     return Promise.reject(
       new ApiError(
-        getErrorMessage(error.response.data),
+        getErrorMessage(error.response.data, error.response.status),
         status,
         error.response.data,
       ),

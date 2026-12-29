@@ -27,7 +27,9 @@ export type AIProjectPlanRequest = {
   workspace_id: string;
   project_id: string | null;
   prompt: string;
+  start_date?: string | null;
   target_date: string | null;
+  timezone?: string;
 };
 
 export type AIGeneratedTask = {
@@ -35,7 +37,10 @@ export type AIGeneratedTask = {
   description: string | null;
   priority: TaskPriority;
   status: TaskStatus;
+  suggested_start_date?: string | null;
   suggested_due_date: string | null;
+  estimated_hours?: number | null;
+  subtasks?: string[];
   milestone: string | null;
   order: number;
   depends_on: number[];
@@ -45,6 +50,16 @@ export type AIGeneratedTask = {
 export type AIApprovedProject = {
   name: string;
   description: string | null;
+  start_date?: string | null;
+  due_date?: string | null;
+  objectives?: string[];
+};
+
+export type AIApprovedMilestone = {
+  name: string;
+  phase: string | null;
+  description: string | null;
+  due_date: string | null;
 };
 
 export type AIApprovedTask = {
@@ -53,7 +68,10 @@ export type AIApprovedTask = {
   description: string | null;
   priority: TaskPriority;
   status: TaskStatus;
+  start_date?: string | null;
   due_date: string | null;
+  estimated_hours?: number | null;
+  subtasks?: { title: string }[];
   assigned_user_id: string | null;
   milestone: string | null;
   depends_on: number[];
@@ -63,6 +81,7 @@ export type AIApplyProjectPlanRequest = {
   workspace_id: string;
   project_id: string | null;
   project: AIApprovedProject | null;
+  milestones?: AIApprovedMilestone[];
   tasks: AIApprovedTask[];
   source_task_count: number;
   idempotency_key: string;
@@ -74,6 +93,8 @@ export type AIApplyProjectPlanResponse = {
   created_task_ids: string[];
   created_task_count: number;
   created_assignment_count: number;
+  created_milestone_count?: number;
+  created_dependency_count?: number;
   skipped_task_count: number;
   idempotent_replay: boolean;
   warnings: string[];
@@ -81,12 +102,43 @@ export type AIApplyProjectPlanResponse = {
 
 export type AIGeneratedMilestone = {
   name: string;
+  phase?: string | null;
   description: string | null;
   suggested_due_date: string | null;
   order: number;
 };
 
+export type AIPlanSchedule = {
+  start_date: string;
+  end_date: string;
+  requested_target_date: string | null;
+  suggested_target_date: string | null;
+  feasible: boolean;
+  working_days_needed: number;
+  working_days_available: number | null;
+  total_estimated_hours: number;
+  team_size: number;
+};
+
+export type AIPlanScheduleRequest = {
+  workspace_id: string;
+  start_date: string;
+  target_date: string | null;
+  tasks: { order: number; estimated_hours: number; depends_on: number[] }[];
+};
+
+export type AIPlanScheduleResponse = {
+  tasks: { order: number; start_date: string; due_date: string }[];
+  schedule: AIPlanSchedule;
+};
+
 export type AIProjectPlanResponse = {
+  title?: string;
+  objectives?: string[];
+  start_date?: string | null;
+  target_date?: string | null;
+  questions?: string[];
+  schedule?: AIPlanSchedule | null;
   summary: string;
   tasks: AIGeneratedTask[];
   milestones: AIGeneratedMilestone[];

@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { getDashboard, getDashboardProjects } from "@/api/dashboard";
+import { getDashboard, getDashboardProjects, getHome } from "@/api/dashboard";
+import { getLocalToday } from "@/lib/format";
 import type {
   DashboardParams,
   DashboardProjectListParams,
@@ -8,6 +9,8 @@ import type {
 
 export const dashboardKeys = {
   all: ["dashboard"] as const,
+  home: (workspaceId: string, today: string) =>
+    [...dashboardKeys.all, "home", workspaceId, today] as const,
   detail: (params: DashboardParams) =>
     [...dashboardKeys.all, "detail", params] as const,
   projects: (params: DashboardProjectListParams) =>
@@ -38,3 +41,13 @@ export const useDashboardProjects = (
     refetchIntervalInBackground: false,
     staleTime: 30_000,
   });
+
+export const useHome = (workspaceId: string | null) => {
+  const today = getLocalToday();
+  return useQuery({
+    enabled: workspaceId !== null,
+    queryFn: () => getHome(workspaceId ?? "", today),
+    queryKey: dashboardKeys.home(workspaceId ?? "", today),
+    staleTime: 30_000,
+  });
+};

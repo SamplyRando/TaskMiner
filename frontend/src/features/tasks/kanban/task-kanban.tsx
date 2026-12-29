@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { EmptyState } from "@/components/empty-state";
+import type { TaskActionHandlers } from "@/features/tasks/task-actions-menu";
 import { TaskKanbanCard } from "@/features/tasks/kanban/task-kanban-card";
 import { TaskKanbanColumn } from "@/features/tasks/kanban/task-kanban-column";
 import {
@@ -26,7 +27,6 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_PROJECT_STATUSES,
-  type Project,
   type ProjectTaskStatus,
 } from "@/types/project";
 import type { Task, TaskStatus } from "@/types/task";
@@ -36,15 +36,10 @@ type TaskKanbanProps = {
   currentUserId: string;
   emptyAction?: ReactNode;
   isLoading: boolean;
-  onAssign: (task: Task) => void;
-  onDelete: (task: Task) => void;
-  onDuplicate?: (task: Task) => void;
-  onEdit: (task: Task) => void;
-  onOpenAttachments: (task: Task) => void;
-  onOpenComments: (task: Task) => void;
+  handlers: TaskActionHandlers;
   onStatusChange: (task: Task, status: TaskStatus) => Promise<void>;
-  projects: Project[];
-  statusFilter: TaskStatus;
+  showProject?: boolean;
+  statusFilter?: TaskStatus;
   statuses?: ProjectTaskStatus[];
   tasks: Task[];
 };
@@ -54,15 +49,10 @@ export function TaskKanban({
   currentUserId,
   emptyAction,
   isLoading,
-  onAssign,
-  onDelete,
-  onDuplicate,
-  onEdit,
-  onOpenAttachments,
-  onOpenComments,
+  handlers,
   onStatusChange,
-  projects,
-  statusFilter,
+  showProject = true,
+  statusFilter = "",
   statuses = DEFAULT_PROJECT_STATUSES,
   tasks,
 }: TaskKanbanProps) {
@@ -79,10 +69,6 @@ export function TaskKanban({
   );
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [notice, setNotice] = useState<TaskMoveNotice | null>(null);
-  const projectsById = useMemo(
-    () => new Map(projects.map((project) => [project.id, project])),
-    [projects],
-  );
   const tasksByStatus = useMemo(
     () =>
       new Map(
@@ -226,16 +212,11 @@ export function TaskKanban({
         >
           {visibleStatuses.map((status) => (
             <TaskKanbanColumn
-              canDrag={canManageTasks}
+              canManage={canManageTasks}
               currentUserId={currentUserId}
+              handlers={handlers}
               key={status.key}
-              onAssign={onAssign}
-              onDelete={onDelete}
-              {...(onDuplicate ? { onDuplicate } : {})}
-              onEdit={onEdit}
-              onOpenAttachments={onOpenAttachments}
-              onOpenComments={onOpenComments}
-              projectsById={projectsById}
+              showProject={showProject}
               status={status}
               tasks={tasksByStatus.get(status.key) ?? []}
             />
@@ -245,16 +226,11 @@ export function TaskKanban({
         <DragOverlay dropAnimation={{ duration: 220, easing: "ease" }}>
           {activeTask ? (
             <TaskKanbanCard
-              canDrag
+              canManage
               currentUserId={currentUserId}
+              handlers={handlers}
               isOverlay
-              onAssign={onAssign}
-              onDelete={onDelete}
-              {...(onDuplicate ? { onDuplicate } : {})}
-              onEdit={onEdit}
-              onOpenAttachments={onOpenAttachments}
-              onOpenComments={onOpenComments}
-              project={projectsById.get(activeTask.project_id)}
+              showProject={showProject}
               task={activeTask}
             />
           ) : null}

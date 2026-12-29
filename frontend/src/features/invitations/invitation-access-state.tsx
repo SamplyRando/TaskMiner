@@ -29,12 +29,14 @@ export function InvitationAccessState({ error }: InvitationAccessStateProps) {
         <Icon aria-hidden="true" className="size-5" />
       </span>
       <p className="mt-4 font-semibold tracking-tight">
-        {notFound ? "Workspace introuvable" : "Accès aux invitations restreint"}
+        {notFound
+          ? "Espace de travail introuvable"
+          : "Accès aux invitations restreint"}
       </p>
       <p className="text-muted-foreground mt-1.5 max-w-lg text-sm leading-relaxed">
         {notFound
-          ? "Ce workspace n’existe pas ou n’est plus accessible."
-          : "Seuls les propriétaires et administrateurs peuvent consulter et gérer les invitations de ce workspace."}
+          ? "Cet espace de travail n’existe pas ou n’est plus accessible."
+          : "Seuls les propriétaires et administrateurs peuvent consulter et gérer les invitations."}
       </p>
     </div>
   );

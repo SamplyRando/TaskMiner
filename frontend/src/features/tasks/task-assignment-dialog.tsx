@@ -104,9 +104,9 @@ export function TaskAssignmentDialog(props: TaskAssignmentDialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Assigner la tâche</DialogTitle>
+          <DialogTitle>Responsable de la tâche</DialogTitle>
           <DialogDescription>
-            Recherchez un membre actif du workspace par nom ou adresse e-mail.
+            Choisissez un membre de l’équipe, ou laissez la tâche non attribuée.
           </DialogDescription>
         </DialogHeader>
         {open ? (

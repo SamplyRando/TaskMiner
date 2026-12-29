@@ -39,7 +39,7 @@ export default defineConfig({
         "src/components/dashboard/**/*.tsx",
         "src/components/empty-state.tsx",
         "src/components/ui/progress.tsx",
-        "src/pages/home-page.tsx",
+        "src/pages/statistics-page.tsx",
       ],
       thresholds: {
         branches: 95,

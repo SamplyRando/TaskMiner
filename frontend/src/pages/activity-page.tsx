@@ -1,4 +1,3 @@
-import { Radio } from "lucide-react";
 import { useMemo } from "react";
 
 import { ActivityFilters } from "@/components/activity/activity-filters";
@@ -6,12 +5,10 @@ import type { ActivityFiltersValue } from "@/components/activity/activity-filter
 import { ActivityLiveBadge } from "@/components/activity/activity-live-badge";
 import { ActivityTimelineSkeleton } from "@/components/activity/activity-timeline-skeleton";
 import { ActivityTimeline } from "@/components/activity/activity-timeline";
-import { EmptyState } from "@/components/empty-state";
 import { EmptyStateLink } from "@/components/empty-state-link";
 import { EntityPageHeader } from "@/components/entity-page-header";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
-import { WorkspaceSelector } from "@/components/workspace-selector";
 import {
   useActivityStream,
   useInfiniteWorkspaceActivities,
@@ -92,18 +89,6 @@ export function ActivityPage() {
         actions={
           <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:items-center">
             <ActivityLiveBadge status={stream.status} />
-            <div className="w-full sm:w-56">
-              <WorkspaceSelector
-                compact
-                disabled={workspace.isPending}
-                onValueChange={(workspaceId) => {
-                  workspace.selectWorkspace(workspaceId);
-                  setFilterState(emptyFilters);
-                }}
-                value={workspace.activeWorkspaceId}
-                workspaces={workspace.workspaces}
-              />
-            </div>
           </div>
         }
         description="Suivez en direct les événements de votre espace de travail."
@@ -115,23 +100,6 @@ export function ActivityPage() {
           error={workspace.error}
           onRetry={() => void workspace.refetch()}
         />
-      ) : null}
-
-      {!workspace.isPending &&
-      !workspace.isError &&
-      workspace.workspaces.length === 0 ? (
-        <div className="bg-card rounded-card border">
-          <EmptyState
-            action={
-              <EmptyStateLink to="/app/workspace">
-                Créer un workspace
-              </EmptyStateLink>
-            }
-            description="Créez un workspace pour commencer à suivre son activité."
-            icon={Radio}
-            title="Aucun workspace"
-          />
-        </div>
       ) : null}
 
       {workspace.activeWorkspaceId && !workspace.isError ? (

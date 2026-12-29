@@ -85,7 +85,7 @@ const useProjectColumns = () =>
       {
         accessorKey: "workspace_name",
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title="Workspace" />
+          <DataTableColumnHeader column={column} title="Espace" />
         ),
         cell: ({ row }) => (
           <span className="text-muted-foreground">
@@ -167,7 +167,7 @@ const useProjectColumns = () =>
 
 const serverHeaders = [
   "Nom",
-  "Workspace",
+  "Espace",
   "Tâches",
   "Progression",
   "Statut",
@@ -385,7 +385,7 @@ export const RecentProjects = memo(function RecentProjects({
               progress: "Progression",
               status: "Statut",
               task_count: "Tâches",
-              workspace_name: "Workspace",
+              workspace_name: "Espace",
             }}
             searchLabel="Rechercher un projet récent"
             searchPlaceholder="Rechercher un projet…"

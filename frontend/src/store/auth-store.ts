@@ -24,12 +24,15 @@ type AuthState = {
   isAuthenticated: boolean;
   isHydrated: boolean;
   isLoading: boolean;
+  sessionExpired: boolean;
   error: string | null;
   register: (data: RegisterData) => Promise<UserProfile>;
   login: (credentials: LoginCredentials) => Promise<void>;
   loginWithGoogle: (data: GoogleCredentialData) => Promise<GoogleAuthResponse>;
   hydrate: () => Promise<void>;
   logout: () => void;
+  /** Ends a session the server no longer accepts; the login page explains it. */
+  expireSession: () => void;
   setCurrentUser: (user: UserProfile) => void;
   replaceAccessToken: (token: string, tokenType: "bearer") => void;
   clearError: () => void;
@@ -85,6 +88,7 @@ export const useAuthStore = create<AuthState>()(
     (set, get) => ({
       ...emptySession,
       isHydrated: false,
+      sessionExpired: false,
       register: async (data) => {
         set({ error: null, isLoading: true });
         try {
@@ -125,6 +129,7 @@ export const useAuthStore = create<AuthState>()(
             currentUser,
             pendingUser: null,
             isAuthenticated: true,
+            sessionExpired: false,
           });
         } catch (error: unknown) {
           set({ error: getErrorMessage(error) });
@@ -151,6 +156,7 @@ export const useAuthStore = create<AuthState>()(
             currentUser: result.user,
             pendingUser: null,
             isAuthenticated: true,
+            sessionExpired: false,
           });
           return result;
         } finally {
@@ -170,7 +176,7 @@ export const useAuthStore = create<AuthState>()(
 
         try {
           if (isAccessTokenExpired(accessToken)) {
-            get().logout();
+            get().expireSession();
             return Promise.resolve();
           }
           set({ isAuthenticated: true });
@@ -182,7 +188,11 @@ export const useAuthStore = create<AuthState>()(
         return Promise.resolve();
       },
       logout: () => {
-        set({ ...emptySession, isHydrated: true });
+        set({ ...emptySession, isHydrated: true, sessionExpired: false });
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+      },
+      expireSession: () => {
+        set({ ...emptySession, isHydrated: true, sessionExpired: true });
         localStorage.removeItem(AUTH_STORAGE_KEY);
       },
       setCurrentUser: (currentUser) => {
@@ -229,7 +239,7 @@ export const useAuthStore = create<AuthState>()(
 configureApiAuth({
   getAccessToken: () => useAuthStore.getState().accessToken,
   onUnauthorized: () => {
-    useAuthStore.getState().logout();
+    useAuthStore.getState().expireSession();
     publishUnauthorized();
   },
 });

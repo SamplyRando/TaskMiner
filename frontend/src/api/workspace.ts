@@ -1,10 +1,12 @@
 import { apiClient } from "@/api/client";
 import type {
   AssignableWorkspaceMemberList,
+  DefaultWorkspaceResult,
   Workspace,
   WorkspaceInput,
   RecoverableWorkspace,
 } from "@/types/workspace";
+import type { WorkspaceRole } from "@/types/permissions";
 
 export const listWorkspaces = async (): Promise<Workspace[]> => {
   const response = await apiClient.get<Workspace[]>("/workspaces");
@@ -58,4 +60,29 @@ export const restoreWorkspace = async (
     `/workspaces/${workspaceId}/restore`,
   );
   return response.data;
+};
+
+/**
+ * Guarantees that the user has a workspace to start in. Idempotent on the
+ * server: refreshes and parallel tabs never create a second one. `force`
+ * creates it despite a pending invitation or a deleted workspace.
+ */
+export const ensureDefaultWorkspace = async (
+  force = false,
+): Promise<DefaultWorkspaceResult> => {
+  const response = await apiClient.post<DefaultWorkspaceResult>(
+    "/workspaces/ensure-default",
+    { force },
+  );
+  return response.data;
+};
+
+export const updateWorkspaceMemberRole = async (
+  workspaceId: string,
+  memberId: string,
+  role: WorkspaceRole,
+): Promise<void> => {
+  await apiClient.patch(`/workspaces/${workspaceId}/members/${memberId}/role`, {
+    role,
+  });
 };

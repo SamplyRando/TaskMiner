@@ -1,6 +1,12 @@
+import { getLocalToday, toCalendarDay } from "@/lib/format";
 import { toneBadgeClasses, type Tone } from "@/lib/tones";
 import type { ProjectTaskStatus } from "@/types/project";
-import type { Task, TaskPriority, TaskStatus } from "@/types/task";
+import type {
+  Task,
+  TaskDependency,
+  TaskPriority,
+  TaskStatus,
+} from "@/types/task";
 
 export const taskStatusLabels: Record<string, string> = {
   done: "Terminée",
@@ -60,15 +66,40 @@ export const getTaskStatusClass = (
   completed = false,
 ): string => toneBadgeClasses[getTaskStatusTone(status, completed)];
 
-// Same definition as the dashboard "overdue" metric: unfinished task whose
-// due date is in the past. Presentation only.
+export const isTaskCompleted = (
+  task: Pick<Task, "status" | "status_is_completed">,
+): boolean => task.status_is_completed ?? task.status === "done";
+
+// A due date is a calendar day: a task is late from the following day only,
+// and never once it is finished. Same rule as the API filters.
 export const isTaskOverdue = (
   task: Pick<Task, "due_date" | "status" | "status_is_completed">,
   now = Date.now(),
 ): boolean =>
   task.due_date !== null &&
-  new Date(task.due_date).getTime() < now &&
-  !(task.status_is_completed ?? task.status === "done");
+  toCalendarDay(task.due_date) < getLocalToday(new Date(now)) &&
+  !isTaskCompleted(task);
+
+/** Unfinished prerequisites; empty when the task can start. */
+export const getBlockingDependencies = (
+  task: Pick<Task, "dependencies" | "status" | "status_is_completed">,
+): TaskDependency[] =>
+  isTaskCompleted(task)
+    ? []
+    : (task.dependencies ?? []).filter(
+        (dependency) => !dependency.status_is_completed,
+      );
 
 export const getTaskStatusLabelFromTask = (task: Task): string =>
   task.status_label ?? getTaskStatusLabel(task.status);
+
+/** Says which tasks must be finished first, by name. */
+export const describeBlocking = (task: Task): string | null => {
+  const blocking = getBlockingDependencies(task);
+  const first = blocking[0];
+  if (!first) return null;
+  const others = blocking.length - 1;
+  return others === 0
+    ? `En attente de «\u00a0${first.title}\u00a0»`
+    : `En attente de «\u00a0${first.title}\u00a0» et de ${String(others)}\u00a0autre${others > 1 ? "s" : ""}`;
+};

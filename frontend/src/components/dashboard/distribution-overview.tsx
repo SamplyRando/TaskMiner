@@ -30,8 +30,8 @@ const eventLabels: Record<ActivityEvent, string> = {
   task_created: "Tâches créées",
   task_deleted: "Tâches supprimées",
   task_updated: "Tâches modifiées",
-  workspace_created: "Workspaces créés",
-  workspace_updated: "Workspaces modifiés",
+  workspace_created: "Espaces de travail créés",
+  workspace_updated: "Espaces de travail modifiés",
 };
 
 type DistributionItem = {

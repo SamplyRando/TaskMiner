@@ -25,3 +25,7 @@ const twMerge = extendTailwindMerge({
 });
 
 export const cn = (...inputs: ClassValue[]): string => twMerge(clsx(inputs));
+
+/** The first text that says something: unlike `??`, it skips empty ones. */
+export const firstFilled = (...texts: (string | null | undefined)[]): string =>
+  texts.map((text) => text?.trim() ?? "").find(Boolean) ?? "";

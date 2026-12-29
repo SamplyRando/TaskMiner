@@ -36,6 +36,9 @@ Object.defineProperty(globalThis, "ResizeObserver", {
   writable: true,
 });
 
+// jsdom has no layout: scrolling is a no-op there.
+Element.prototype.scrollIntoView = () => undefined;
+
 afterEach(() => {
   cleanup();
   sessionStorage.clear();

@@ -165,7 +165,7 @@ describe("AuditPage", () => {
     mockedListAudit.mockRejectedValue(new ApiError("Not found", 404));
     renderWithQuery(<AuditPage />);
     expect(
-      await screen.findByText("Workspace introuvable"),
+      await screen.findByText("Espace de travail introuvable"),
     ).toBeInTheDocument();
   });
 
@@ -258,14 +258,12 @@ describe("AuditPage", () => {
   });
 
   it("reloads history and SSE when the workspace changes", async () => {
-    const user = userEvent.setup();
     renderWithQuery(<AuditPage />);
     await screen.findByText(auditLogFixture.message);
 
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Workspace actif" }),
-      secondWorkspace.id,
-    );
+    act(() => {
+      useWorkspaceStore.setState({ activeWorkspaceId: secondWorkspace.id });
+    });
 
     await waitFor(() => {
       expect(mockedListAudit).toHaveBeenLastCalledWith(secondWorkspace.id, {
@@ -278,11 +276,13 @@ describe("AuditPage", () => {
     });
   });
 
-  it("renders the no-workspace state without opening SSE", async () => {
+  it("opens no stream without a workspace", async () => {
     mockedListWorkspaces.mockResolvedValue([]);
     renderWithQuery(<AuditPage />);
 
-    expect(await screen.findByText("Aucun workspace")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockedListWorkspaces).toHaveBeenCalled();
+    });
     expect(mockedConnectStream).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
@@ -59,6 +60,7 @@ vi.mock("@/api/tasks", () => ({
   createTask: vi.fn(),
   deleteTask: vi.fn(),
   duplicateTask: vi.fn(),
+  getTask: vi.fn(),
   listAllTasks: vi.fn(),
   listTasks: vi.fn(),
   unassignTask: vi.fn(),
@@ -91,6 +93,24 @@ const mockedListAssignableMembers = vi.mocked(listAssignableWorkspaceMembers);
 const mockedListWorkspaces = vi.mocked(listWorkspaces);
 const mockedPermissions = vi.mocked(getWorkspacePermissions);
 const mockedGetPreferences = vi.mocked(getUserPreferences);
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const renderPage = (path = "/app/tasks") =>
+  renderWithQuery(
+    <MemoryRouter initialEntries={[path]}>
+      <TasksPage />
+    </MemoryRouter>,
+  );
+
+const runAction = async (user: User, name: string) => {
+  await user.click(
+    await screen.findByRole("button", {
+      name: `Actions pour ${taskFixture.title}`,
+    }),
+  );
+  await user.click(screen.getByRole("menuitem", { name }));
+};
 
 describe("TasksPage", () => {
   beforeEach(() => {
@@ -161,7 +181,7 @@ describe("TasksPage", () => {
 
   it("loads tasks and applies server filters", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     expect(await screen.findByText(taskFixture.title)).toBeInTheDocument();
     await user.selectOptions(
@@ -175,10 +195,11 @@ describe("TasksPage", () => {
 
     await waitFor(() => {
       expect(mockedListTasks).toHaveBeenLastCalledWith({
+        completed: false,
         limit: 20,
         project_id: projectFixture.id,
         skip: 0,
-        sort: "-created_at",
+        sort: "due_date",
         status: "todo",
         workspace_id: workspaceFixture.id,
       });
@@ -199,7 +220,7 @@ describe("TasksPage", () => {
       skip: 0,
       total: 0,
     });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     expect(
       await screen.findByRole("group", {
@@ -211,7 +232,7 @@ describe("TasksPage", () => {
     await user.click(screen.getByRole("button", { name: "Kanban" }));
 
     expect(
-      await screen.findByText("Choisissez un projet pour le Kanban"),
+      await screen.findByText("Aucune tâche à afficher"),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Liste" })).toBeEnabled();
   });
@@ -224,7 +245,7 @@ describe("TasksPage", () => {
       title: "Tâche Beta",
     };
     mockedCreateTask.mockResolvedValue(createdTask);
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await screen.findByText(taskFixture.title);
     await user.click(screen.getByRole("button", { name: "Nouvelle tâche" }));
@@ -232,20 +253,26 @@ describe("TasksPage", () => {
       screen.getByRole("textbox", { name: "Titre" }),
       "Tâche Beta",
     );
-    await user.click(screen.getByRole("button", { name: "Créer" }));
+    await user.click(screen.getByRole("button", { name: "Créer la tâche" }));
 
     await waitFor(() => {
       expect(mockedCreateTask).toHaveBeenCalledWith(projectFixture.id, {
+        dependency_ids: [],
         description: null,
         due_date: null,
+        estimated_hours: null,
+        milestone_id: null,
         priority: "medium",
+        start_date: null,
         status: "todo",
+        subtasks: [],
         title: "Tâche Beta",
       });
     });
   });
 
   it("keeps shared tasks readable without exposing mutations to viewers", async () => {
+    const user = userEvent.setup();
     mockedPermissions.mockResolvedValue({
       permissions: {
         manage_invitations: false,
@@ -258,35 +285,28 @@ describe("TasksPage", () => {
       role: "viewer",
     });
 
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     expect(await screen.findByText(taskFixture.title)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nouvelle tâche" })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Nouvelle tâche" }),
-    ).toBeDisabled();
-    expect(
-      screen.queryByRole("button", { name: `Modifier ${taskFixture.title}` }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: `Assigner ${taskFixture.title}` }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", {
-        name: `Pièces jointes de ${taskFixture.title}`,
+      screen.queryByRole("combobox", {
+        name: `Statut de ${taskFixture.title}`,
       }),
-    ).toBeEnabled();
+    ).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: `Actions pour ${taskFixture.title}` }),
+    );
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent.trim()),
+    ).toEqual(["Commentaires", "Pièces jointes"]);
   });
 
   it("opens task attachments from the task list", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
-    await screen.findByText(taskFixture.title);
-    await user.click(
-      screen.getByRole("button", {
-        name: `Pièces jointes de ${taskFixture.title}`,
-      }),
-    );
+    await runAction(user, "Pièces jointes");
 
     expect(
       await screen.findByRole("dialog", { name: "Pièces jointes" }),
@@ -308,13 +328,9 @@ describe("TasksPage", () => {
         updated_at: "2026-10-03T10:00:00Z",
       },
     ]);
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
-    await user.click(
-      await screen.findByRole("button", {
-        name: `Commentaires de ${taskFixture.title}`,
-      }),
-    );
+    await runAction(user, "Commentaires");
 
     expect(
       await screen.findByRole("dialog", { name: "Commentaires" }),
@@ -329,7 +345,7 @@ describe("TasksPage", () => {
       ...taskFixture,
       status: "in_progress",
     });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await user.selectOptions(
       await screen.findByRole("combobox", {
@@ -351,12 +367,9 @@ describe("TasksPage", () => {
       ...taskFixture,
       assigned_user_id: userId,
     });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
-    await screen.findByText(taskFixture.title);
-    await user.click(
-      screen.getByRole("button", { name: `Assigner ${taskFixture.title}` }),
-    );
+    await runAction(user, "Changer le responsable");
     await user.click(
       await screen.findByRole("button", { name: "M’assigner cette tâche" }),
     );
@@ -374,12 +387,9 @@ describe("TasksPage", () => {
       ...taskFixture,
       assigned_user_id: graceId,
     });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
-    await screen.findByText(taskFixture.title);
-    await user.click(
-      screen.getByRole("button", { name: `Assigner ${taskFixture.title}` }),
-    );
+    await runAction(user, "Changer le responsable");
     const search = await screen.findByRole("combobox", { name: "Membre" });
     await user.type(search, "grace@example.com");
     await user.click(
@@ -403,12 +413,9 @@ describe("TasksPage", () => {
       total: 1,
     });
     mockedUnassignTask.mockResolvedValue();
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
-    await screen.findByText(taskFixture.title);
-    await user.click(
-      screen.getByRole("button", { name: `Assigner ${taskFixture.title}` }),
-    );
+    await runAction(user, "Changer le responsable");
     await user.click(
       await screen.findByRole("button", { name: "Retirer l’assignation" }),
     );
@@ -421,7 +428,7 @@ describe("TasksPage", () => {
 
   it("switches to the Kanban while preserving backend filters", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await screen.findByText(taskFixture.title);
     await user.selectOptions(
@@ -441,7 +448,7 @@ describe("TasksPage", () => {
       expect(mockedListAllTasks).toHaveBeenLastCalledWith({
         priority: "medium",
         project_id: projectFixture.id,
-        sort: "-created_at",
+        sort: "due_date",
         workspace_id: workspaceFixture.id,
       });
     });
@@ -451,7 +458,7 @@ describe("TasksPage", () => {
   it("opens the existing edit, assignment and delete dialogs from Kanban", async () => {
     const user = userEvent.setup();
     useTaskViewStore.setState({ mode: "kanban" });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await screen.findByRole("option", { name: projectFixture.name });
     await user.selectOptions(
@@ -459,25 +466,19 @@ describe("TasksPage", () => {
       projectFixture.id,
     );
     await screen.findByRole("region", { name: /À faire, 1 tâche/ });
-    await user.click(
-      screen.getByRole("button", { name: `Modifier ${taskFixture.title}` }),
-    );
+    await runAction(user, "Modifier");
     expect(
       screen.getByRole("dialog", { name: "Modifier la tâche" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Fermer" }));
 
-    await user.click(
-      screen.getByRole("button", { name: `Assigner ${taskFixture.title}` }),
-    );
+    await runAction(user, "Changer le responsable");
     expect(
-      await screen.findByRole("dialog", { name: "Assigner la tâche" }),
+      await screen.findByRole("dialog", { name: "Responsable de la tâche" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Fermer" }));
 
-    await user.click(
-      screen.getByRole("button", { name: `Supprimer ${taskFixture.title}` }),
-    );
+    await runAction(user, "Supprimer");
     expect(
       screen.getByRole("dialog", { name: "Supprimer la tâche ?" }),
     ).toBeInTheDocument();
@@ -492,7 +493,7 @@ describe("TasksPage", () => {
     };
     mockedListWorkspaces.mockResolvedValue([workspaceFixture, secondWorkspace]);
     useTaskViewStore.setState({ mode: "kanban" });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await screen.findByRole("option", { name: projectFixture.name });
     await user.selectOptions(
@@ -500,10 +501,9 @@ describe("TasksPage", () => {
       projectFixture.id,
     );
     await screen.findByRole("region", { name: /À faire, 1 tâche/ });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Workspace actif" }),
-      secondWorkspace.id,
-    );
+    act(() => {
+      useWorkspaceStore.setState({ activeWorkspaceId: secondWorkspace.id });
+    });
 
     await waitFor(() => {
       expect(mockedListProjects).toHaveBeenLastCalledWith({
@@ -513,18 +513,15 @@ describe("TasksPage", () => {
         workspace_id: secondWorkspace.id,
       });
     });
-    expect(
-      screen.getByText("Choisissez un projet pour le Kanban"),
-    ).toBeInTheDocument();
   });
 
   it("applies search, project, status and priority to the Kanban query", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await screen.findByText(taskFixture.title);
     await user.type(
-      screen.getByRole("textbox", { name: "Rechercher une tâche" }),
+      screen.getByRole("searchbox", { name: "Rechercher une tâche" }),
       "Alpha",
     );
     await user.selectOptions(
@@ -546,7 +543,7 @@ describe("TasksPage", () => {
         priority: "urgent",
         project_id: projectFixture.id,
         search: "Alpha",
-        sort: "-created_at",
+        sort: "due_date",
         status: "done",
         workspace_id: workspaceFixture.id,
       });
@@ -564,7 +561,7 @@ describe("TasksPage", () => {
         skip: 0,
         total: 1,
       });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await screen.findByRole("option", { name: projectFixture.name });
     await user.selectOptions(
@@ -609,7 +606,7 @@ describe("TasksPage", () => {
       skip: 0,
       total: 1,
     });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
     await screen.findByText(customTask.title);
     expect(
@@ -641,12 +638,9 @@ describe("TasksPage", () => {
       id: "00000000-0000-4000-8000-000000000099",
       title: `${taskFixture.title} (copie)`,
     });
-    renderWithQuery(<TasksPage />);
+    renderPage();
 
-    await screen.findByText(taskFixture.title);
-    await user.click(
-      screen.getByRole("button", { name: `Dupliquer ${taskFixture.title}` }),
-    );
+    await runAction(user, "Dupliquer");
 
     await waitFor(() => {
       expect(mockedDuplicateTask).toHaveBeenCalledWith(
@@ -654,5 +648,101 @@ describe("TasksPage", () => {
         expect.anything(),
       );
     });
+  });
+
+  it("opens on the tasks left to do, then filters by situation", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(taskFixture.title);
+    expect(mockedListTasks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ completed: false, sort: "due_date" }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "En retard" }));
+    await waitFor(() => {
+      expect(mockedListTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          due: "overdue",
+          today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as string,
+        }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Bloquées" }));
+    await waitFor(() => {
+      expect(mockedListTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ blocked: true }),
+      );
+    });
+  });
+
+  it("filters by person, including tasks without anyone", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const people = await screen.findByRole("combobox", {
+      name: "Filtrer par responsable",
+    });
+    await user.selectOptions(people, "Non attribuées");
+    await waitFor(() => {
+      expect(mockedListTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ unassigned: true }),
+      );
+    });
+    await user.selectOptions(people, "Moi");
+    await waitFor(() => {
+      expect(mockedListTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ assigned_user_id: userId }),
+      );
+    });
+  });
+
+  it("applies the filter carried by a link from the home page", async () => {
+    renderPage("/app/tasks?due=overdue");
+    expect(
+      await screen.findByRole("button", { name: "En retard", pressed: true }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockedListTasks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ due: "overdue" }),
+      );
+    });
+  });
+
+  it("explains what blocks a task", async () => {
+    mockedListTasks.mockResolvedValue({
+      items: [
+        {
+          ...taskFixture,
+          dependencies: [
+            {
+              due_date: null,
+              id: "prerequisite",
+              status_is_completed: false,
+              status_label: "En cours",
+              title: "Valider le périmètre",
+            },
+          ],
+          is_blocked: true,
+        },
+      ],
+      limit: 20,
+      skip: 0,
+      total: 1,
+    });
+    renderPage();
+    expect(await screen.findByText(/Valider le périmètre/)).toBeInTheDocument();
+  });
+
+  it("points to the home page when there is no project yet", async () => {
+    mockedListProjects.mockResolvedValue({
+      items: [],
+      limit: 100,
+      skip: 0,
+      total: 0,
+    });
+    renderPage();
+    expect(
+      await screen.findByRole("link", { name: "Créer un projet" }),
+    ).toHaveAttribute("href", "/app");
   });
 });
