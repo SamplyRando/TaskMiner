@@ -104,7 +104,7 @@ export function PublicLegalDocument({
 
       <footer className="border-border border-t">
         <div className="text-muted-foreground mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <span>© 2026 TaskMiner</span>
+          <span className="shrink-0">© 2026 TaskMiner</span>
           <nav aria-label="Informations légales">
             <ul className="flex flex-wrap gap-x-5 gap-y-2">
               <li>

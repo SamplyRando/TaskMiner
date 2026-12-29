@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export function DashboardSkeleton() {
   return (
     <div
-      aria-label="Chargement du dashboard"
+      aria-label="Chargement des statistiques"
       className="space-y-6"
       role="status"
     >

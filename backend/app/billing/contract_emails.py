@@ -44,7 +44,7 @@ def contract_confirmation(contract: SubscriptionContract) -> Notice:
         f"{limits.members_per_workspace} membres et {limits.ai_requests_per_month} "
         "requêtes IA par mois pour cet espace de travail.",
         f"Prix : {price} par mois, prix total. TVA non applicable, art. 293 B du CGI. "
-        "Paiement par carte via Stripe.",
+        "Paiement via Stripe.",
         "Durée : abonnement mensuel, renouvelé automatiquement au même tarif jusqu’à "
         "sa résiliation. Vous pouvez résilier en ligne à tout moment ; l’accès Pro "
         "reste ouvert jusqu’à la fin du mois payé.",

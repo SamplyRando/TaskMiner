@@ -163,7 +163,10 @@ describe("dashboard components", () => {
     expect(screen.getByText("Produit")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Ouvrir le projet Application mobile" }),
-    ).toHaveAttribute("href", "/app/projects");
+    ).toHaveAttribute(
+      "href",
+      "/app/projects/00000000-0000-4000-8000-000000000003",
+    );
 
     rerender(
       <MemoryRouter>
@@ -265,7 +268,7 @@ describe("dashboard components", () => {
   it("renders loading, generic empty and bounded progress states", () => {
     const { rerender } = render(<DashboardSkeleton />);
     expect(
-      screen.getByRole("status", { name: "Chargement du dashboard" }),
+      screen.getByRole("status", { name: "Chargement des statistiques" }),
     ).toBeInTheDocument();
 
     rerender(<EmptyState description="Rien à afficher" title="Vide" />);

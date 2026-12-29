@@ -113,7 +113,8 @@ When the brief is short or vague, still propose a useful first plan based on
 common practice, say in the summary what was assumed, and list the missing facts
 in questions, most decisive first, five at most, each one direct question under 25
 words without any "À confirmer" prefix. Use warnings only for contradictions in the
-brief and for real external risks: three at most, one sentence each. When
+brief and for real external risks: three at most, one sentence each. Never warn
+that the schedule is tight or realistic: you do not see the final dates. When
 requirements contradict each other, name the contradiction, choose the safest
 reading for the plan and ask the question.
 
@@ -209,6 +210,16 @@ class _OpenAIProjectChangeOutput(BaseModel):
     warnings: list[str]
 
 
+def _alias(index: int) -> UUID:
+    """Short stand-in for a database id, such as 00000000-…-000000000003.
+
+    The model sometimes miscopies one character of a random UUID, which silently
+    dropped an assignee or refused a whole change plan. Real ids also stay here.
+    """
+
+    return UUID(int=index)
+
+
 class OpenAIProvider:
     """OpenAI Responses API adapter that produces validated proposals only."""
 
@@ -237,6 +248,7 @@ class OpenAIProvider:
         request: AIProjectPlanRequest,
         context: AIProjectPlanningContext | None = None,
     ) -> AIProviderResult[AIProjectPlanDraft]:
+        members = context.assignable_members if context is not None else []
         payload = {
             "brief": request.prompt,
             "today": (
@@ -268,10 +280,8 @@ class OpenAIProvider:
                 else None
             ),
             "available_members": [
-                {"user_id": str(member.user_id), "name": member.display_name}
-                for member in (
-                    context.assignable_members if context is not None else []
-                )
+                {"user_id": str(_alias(index)), "name": member.display_name}
+                for index, member in enumerate(members, start=1)
             ],
             "previous_attempt_error": (
                 context.previous_attempt_error if context is not None else None
@@ -287,6 +297,26 @@ class OpenAIProvider:
             self._language_normalizer(request.prompt),
         )
         plan = self._map_plan_text(plan, self._external_detail_masker(payload))
+        member_ids = {
+            _alias(index): member.user_id
+            for index, member in enumerate(members, start=1)
+        }
+        plan = plan.model_copy(
+            update={
+                "tasks": [
+                    task.model_copy(
+                        update={
+                            "suggested_assignee_id": member_ids.get(
+                                task.suggested_assignee_id
+                            )
+                            if task.suggested_assignee_id is not None
+                            else None
+                        }
+                    )
+                    for task in plan.tasks
+                ]
+            }
+        )
         return AIProviderResult(value=plan, usage=result.usage)
 
     async def generate_project_change_plan(
@@ -297,7 +327,6 @@ class OpenAIProvider:
         payload = {
             "instruction": request.instruction,
             "project": {
-                "id": str(context.id),
                 "name": context.name,
                 "description": context.description,
                 "statuses": [
@@ -306,10 +335,10 @@ class OpenAIProvider:
             },
             "tasks": [
                 {
-                    "id": str(task.id),
+                    "id": str(_alias(index)),
                     **task.state.model_dump(mode="json"),
                 }
-                for task in context.tasks
+                for index, task in enumerate(context.tasks, start=1)
             ],
         }
         output = await self._generate_structured(
@@ -553,7 +582,9 @@ class OpenAIProvider:
         output: _OpenAIProjectChangeOutput,
         context: AIProjectContext,
     ) -> AIProjectChangePlanResponse:
-        tasks_by_id = {task.id: task for task in context.tasks}
+        tasks_by_id = {
+            _alias(index): task for index, task in enumerate(context.tasks, start=1)
+        }
         proposed_ids = [change.task_id for change in output.changes]
         if len(proposed_ids) != len(set(proposed_ids)):
             raise AIProviderResponseError
@@ -573,7 +604,9 @@ class OpenAIProvider:
                 if getattr(task.state, field) != getattr(proposed.after, field)
             ]
             if not changed_fields:
-                warnings.append(f"No effective change was proposed for task {task.id}.")
+                warnings.append(
+                    f"« {task.state.title} » correspond déjà à l’état demandé."
+                )
                 continue
             fingerprint = "|".join(
                 [

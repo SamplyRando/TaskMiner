@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 
 const reassurances = [
-  "Plan Free sans limite de durée",
+  "Offre gratuite sans limite de durée",
   "Sans carte bancaire",
   "Rien n’est créé sans votre validation",
 ];

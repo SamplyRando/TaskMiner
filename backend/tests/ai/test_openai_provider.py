@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from openai import (
@@ -219,7 +219,7 @@ def test_project_plan_sends_minimal_member_context_and_accepts_known_assignee() 
     ].description = (
         "Validate the existing Stripe integration and record the review outcome."
     )
-    plan.tasks[0].suggested_assignee_id = member_id
+    plan.tasks[0].suggested_assignee_id = UUID(int=1)
     provider, parse = provider_with_result(plan)
     request = AIProjectPlanRequest(
         workspace_id=uuid4(),
@@ -235,9 +235,11 @@ def test_project_plan_sends_minimal_member_context_and_accepts_known_assignee() 
     assert sent["available_members"] == [
         {
             "name": "Ada Lovelace",
-            "user_id": str(member_id),
+            # A short alias: the model miscopies random identifiers.
+            "user_id": str(UUID(int=1)),
         }
     ]
+    assert str(member_id) not in parse.await_args.kwargs["input"]
     assert "current_workspace" not in sent
     assert sent["current_project"] == {
         "description": "Validate the existing Stripe integration.",
@@ -536,7 +538,7 @@ def test_project_change_uses_only_safe_context_and_server_owned_identity() -> No
                 "summary": "One API task should be updated.",
                 "changes": [
                     {
-                        "task_id": str(task.id),
+                        "task_id": str(UUID(int=1)),
                         "after": {
                             **task.state.model_dump(mode="json"),
                             "priority": "high",
@@ -575,7 +577,8 @@ def test_project_change_uses_only_safe_context_and_server_owned_identity() -> No
     assert change.changed_fields == ["priority"]
     assert parse.await_args is not None
     sent = parse.await_args.kwargs["input"]
-    assert str(task.id) in sent
+    assert str(task.id) not in sent
+    assert str(context.id) not in sent
     assert "Private member name" not in sent
     assert str(task.assigned_user_id) not in sent
 
@@ -591,7 +594,7 @@ def test_french_change_plan_normalizes_legacy_english_placeholder() -> None:
                 "summary": "Une modification est proposée.",
                 "changes": [
                     {
-                        "task_id": str(task.id),
+                        "task_id": str(UUID(int=1)),
                         "after": {
                             **task.state.model_dump(mode="json"),
                             "description": "Modalités exactes : To determine.",

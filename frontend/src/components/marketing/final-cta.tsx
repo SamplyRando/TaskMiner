@@ -62,7 +62,7 @@ export function FinalCta() {
               </Link>
             </div>
             <p className="text-muted-foreground mt-5 text-sm">
-              Plan Free sans limite de durée · Sans carte bancaire
+              Offre gratuite sans limite de durée · Sans carte bancaire
             </p>
           </div>
         </div>

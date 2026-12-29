@@ -4,9 +4,11 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
+import { getAIWorkspaceUsage } from "@/api/ai";
 import { getDashboard, getDashboardProjects } from "@/api/dashboard";
 import { getUserPreferences } from "@/api/settings";
 import { listWorkspaces } from "@/api/workspace";
+import { getWorkspacePermissions } from "@/api/workspace-permissions";
 import { StatisticsPage } from "@/pages/statistics-page";
 import { useWorkspaceStore } from "@/store/workspace-store";
 import { authenticateStore, resetAuthStore } from "@/test/auth-fixtures";
@@ -22,6 +24,10 @@ vi.mock("@/api/dashboard", () => ({
   getDashboardProjects: vi.fn(),
 }));
 vi.mock("@/api/settings", () => ({ getUserPreferences: vi.fn() }));
+vi.mock("@/api/ai", () => ({ getAIWorkspaceUsage: vi.fn() }));
+vi.mock("@/api/workspace-permissions", () => ({
+  getWorkspacePermissions: vi.fn(),
+}));
 vi.mock("@/api/workspace", () => ({ listWorkspaces: vi.fn() }));
 
 vi.mock("@/components/dashboard/dashboard-charts", () => ({
@@ -31,7 +37,15 @@ vi.mock("@/components/dashboard/dashboard-charts", () => ({
 const mockedGetDashboard = vi.mocked(getDashboard);
 const mockedGetDashboardProjects = vi.mocked(getDashboardProjects);
 const mockedGetPreferences = vi.mocked(getUserPreferences);
+const mockedAIUsage = vi.mocked(getAIWorkspaceUsage);
+const mockedPermissions = vi.mocked(getWorkspacePermissions);
 const mockedListWorkspaces = vi.mocked(listWorkspaces);
+
+const firstOf = <T,>(items: T[]): T => {
+  const [item] = items;
+  if (item === undefined) throw new Error("Missing item.");
+  return item;
+};
 
 const renderPage = () =>
   renderWithQuery(
@@ -46,6 +60,10 @@ describe("StatisticsPage", () => {
     resetAuthStore();
     useWorkspaceStore.setState({ activeWorkspaceId: workspaceFixture.id });
     mockedListWorkspaces.mockResolvedValue([workspaceFixture]);
+    mockedPermissions.mockResolvedValue({
+      permissions: { manage_projects: false },
+    } as Awaited<ReturnType<typeof getWorkspacePermissions>>);
+    window.sessionStorage.clear();
     mockedGetPreferences.mockResolvedValue({
       accent: "violet",
       dashboard_period: 30,
@@ -114,7 +132,7 @@ describe("StatisticsPage", () => {
     renderPage();
 
     expect(
-      screen.getByRole("status", { name: "Chargement du dashboard" }),
+      screen.getByRole("status", { name: "Chargement des statistiques" }),
     ).toBeInTheDocument();
   });
 
@@ -270,5 +288,136 @@ describe("StatisticsPage", () => {
       );
       expect(screen.queryByText("99")).not.toBeInTheDocument();
     });
+  });
+
+  it("asks the server for the searched, sorted and paged projects", async () => {
+    const user = userEvent.setup();
+    mockedGetDashboard.mockResolvedValue(dashboardFixture);
+    mockedGetDashboardProjects.mockResolvedValue({
+      items: dashboardFixture.recent_projects,
+      limit: 5,
+      offset: 0,
+      total: 12,
+    });
+    renderPage();
+
+    const sort = await screen.findByRole("combobox", {
+      name: "Trier les projets récents",
+    });
+    await user.click(
+      firstOf(screen.getAllByRole("button", { name: "Page suivante" })),
+    );
+    await waitFor(() => {
+      expect(mockedGetDashboardProjects).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 5 }),
+      );
+    });
+    // A new order or search starts again from the first page.
+    await user.selectOptions(sort, "name");
+    await waitFor(() => {
+      expect(mockedGetDashboardProjects).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 0, sort: "name" }),
+      );
+    });
+    await user.type(
+      screen.getByRole("textbox", { name: "Rechercher un projet récent" }),
+      "mobile",
+    );
+    await waitFor(() => {
+      expect(mockedGetDashboardProjects).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 0, search: "mobile", sort: "name" }),
+      );
+    });
+  });
+
+  it("combines the project and user filters and the activity limit", async () => {
+    const user = userEvent.setup();
+    const project = firstOf(dashboardFixture.filter_options.projects);
+    const member = firstOf(dashboardFixture.filter_options.users);
+    mockedGetDashboard.mockResolvedValue(dashboardFixture);
+    renderPage();
+
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Filtrer par projet" }),
+      project.id,
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Filtrer par utilisateur" }),
+      member.id,
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Nombre maximal d’activités" }),
+      "20",
+    );
+
+    await waitFor(() => {
+      expect(mockedGetDashboard).toHaveBeenLastCalledWith({
+        activity_limit: 20,
+        period: "30d",
+        project_id: project.id,
+        user_id: member.id,
+        workspace_id: workspaceFixture.id,
+      });
+    });
+    expect(mockedGetDashboardProjects).toHaveBeenLastCalledWith(
+      expect.objectContaining({ project_id: project.id, user_id: member.id }),
+    );
+  });
+
+  it("opens on the period chosen in the settings", async () => {
+    mockedGetPreferences.mockResolvedValue({
+      ...(await getUserPreferences()),
+      dashboard_period: 90,
+    });
+    mockedGetDashboard.mockResolvedValue(dashboardFixture);
+    renderPage();
+
+    await waitFor(() => {
+      expect(mockedGetDashboard).toHaveBeenLastCalledWith(
+        expect.objectContaining({ period: "90d" }),
+      );
+    });
+  });
+
+  it("keeps the page usable when only the project list fails", async () => {
+    const user = userEvent.setup();
+    mockedGetDashboard.mockResolvedValue(dashboardFixture);
+    mockedGetDashboardProjects.mockRejectedValueOnce(
+      new ApiError("Liste indisponible", 503),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Liste indisponible")).toBeInTheDocument();
+    expect(screen.getByText("Taux de complétion")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Réessayer" }));
+    expect(
+      await screen.findByRole("link", { name: /Ouvrir le projet/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the AI usage to managers, and recovers from its failure", async () => {
+    const user = userEvent.setup();
+    mockedGetDashboard.mockResolvedValue(dashboardFixture);
+    mockedPermissions.mockResolvedValue({
+      permissions: { manage_projects: true },
+    } as Awaited<ReturnType<typeof getWorkspacePermissions>>);
+    mockedAIUsage.mockRejectedValue(new ApiError("Usage indisponible", 503));
+    renderPage();
+
+    expect(await screen.findByText("Usage indisponible")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Réessayer" }));
+    await waitFor(() => {
+      expect(mockedAIUsage).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("does not request the AI usage for the other members", async () => {
+    mockedGetDashboard.mockResolvedValue(dashboardFixture);
+    renderPage();
+    await screen.findByRole("heading", { name: "Statistiques" });
+    await waitFor(() => {
+      expect(mockedPermissions).toHaveBeenCalled();
+    });
+    expect(mockedAIUsage).not.toHaveBeenCalled();
   });
 });

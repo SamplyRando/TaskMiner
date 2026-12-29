@@ -13,12 +13,12 @@ export const faqItems: { answer: string; question: string }[] = [
   },
   {
     answer:
-      "Non. Le plan Free n’est pas un essai : il n’a pas de durée limite et ne demande aucune carte bancaire. Vous passez à Pro seulement si votre équipe a besoin de plus de capacité.",
-    question: "Le plan Free est-il limité dans le temps ?",
+      "Non. L’offre gratuite n’est pas un essai : elle n’a pas de durée limite et ne demande aucune carte bancaire. Vous passez à Pro seulement si votre équipe a besoin de plus de capacité.",
+    question: "L’offre gratuite est-elle limitée dans le temps ?",
   },
   {
     answer:
-      "Le propriétaire de l’espace de travail passe à Pro depuis la page Abonnement de l’application, et le paiement est géré par Stripe. L’abonnement est mensuel et se résilie depuis l’espace de facturation : la résiliation prend effet à la fin de la période payée.",
+      "Le propriétaire de l’espace de travail passe à Pro depuis la page Abonnement de l’application, et le paiement est géré par Stripe. L’abonnement est mensuel et se résilie en ligne depuis la page Abonnement : la résiliation prend effet à la fin de la période payée.",
     question: "Comment passer à Pro, et comment résilier ?",
   },
   {
