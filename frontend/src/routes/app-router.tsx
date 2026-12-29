@@ -20,6 +20,9 @@ const AIPage = lazy(async () => ({
 const HomePage = lazy(async () => ({
   default: (await import("@/pages/home-page")).HomePage,
 }));
+const ContractRequestPage = lazy(async () => ({
+  default: (await import("@/pages/contract-request-page")).ContractRequestPage,
+}));
 const ForgotPasswordPage = lazy(async () => ({
   default: (await import("@/pages/forgot-password-page")).ForgotPasswordPage,
 }));
@@ -101,6 +104,16 @@ export function AppRouter() {
           <Route element={<PrivacyPage />} path="/privacy" />
           <Route element={<LegalPage />} path="/legal" />
           <Route element={<TermsPage />} path="/terms" />
+          <Route
+            element={<ContractRequestPage key="withdrawal" kind="withdrawal" />}
+            path="/retractation"
+          />
+          <Route
+            element={
+              <ContractRequestPage key="termination" kind="termination" />
+            }
+            path="/resiliation"
+          />
           <Route element={<ForgotPasswordPage />} path="/forgot-password" />
           <Route element={<ResetPasswordPage />} path="/reset-password" />
           <Route element={<VerifyEmailPage />} path="/verify-email" />

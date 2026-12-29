@@ -26,6 +26,7 @@ vi.mock("@/api/workspace", () => ({ listWorkspaces: vi.fn() }));
 vi.mock("@/api/billing", () => ({
   createBillingCheckout: vi.fn(),
   createBillingPortal: vi.fn(),
+  getSubscriptionContract: vi.fn().mockResolvedValue(null),
   redirectToBillingUrl: vi.fn(),
 }));
 vi.mock("@/api/subscription", () => ({ getWorkspaceSubscription: vi.fn() }));

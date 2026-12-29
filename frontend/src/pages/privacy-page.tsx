@@ -70,7 +70,7 @@ export function PrivacyPage() {
               elles sont utilisées et comment exercer vos droits.
             </p>
             <p className="text-muted-foreground text-sm">
-              Dernière mise à jour : 8 novembre 2026
+              Dernière mise à jour : 29 décembre 2026
             </p>
           </header>
 
@@ -126,6 +126,13 @@ export function PrivacyPage() {
                 techniques de facturation. Les données de carte sont traitées
                 dans l’interface Stripe et ne sont pas enregistrées par
                 TaskMiner ;
+              </li>
+              <li>
+                preuves contractuelles : référence et dates du contrat Pro,
+                demande d’accès immédiat, et, si vous vous rétractez ou
+                résiliez, nom et adresse e-mail indiqués dans votre demande. Ces
+                éléments sont conservés même si l’espace de travail ou le compte
+                est supprimé ;
               </li>
               <li>
                 uniquement si vous l’acceptez, données de navigation et

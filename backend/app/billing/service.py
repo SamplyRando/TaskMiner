@@ -7,6 +7,7 @@ from app.billing.consent import (
     IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION,
     IMMEDIATE_SERVICE_CONSENT_TYPE,
 )
+from app.billing.contracts import end_contract, record_contract
 from app.billing.provider import (
     BillingEvent,
     BillingPortalRequest,
@@ -241,7 +242,43 @@ class BillingService:
             return self._expire_checkout(subscription, event)
         if event.event_type == "invoice.payment_failed":
             return self._mark_payment_failed(subscription, event)
-        return self._apply_subscription_state(subscription, event)
+        was_subscribed = (
+            subscription.plan_code == PlanCode.PRO
+            and subscription.status != SubscriptionStatus.INCOMPLETE
+        )
+        handled = self._apply_subscription_state(subscription, event)
+        self._track_contract(subscription, event, was_subscribed=was_subscribed)
+        return handled
+
+    def _track_contract(
+        self,
+        subscription: WorkspaceSubscription,
+        event: BillingEvent,
+        *,
+        was_subscribed: bool,
+    ) -> None:
+        if subscription.status == SubscriptionStatus.CANCELED:
+            if event.subscription_id is not None:
+                end_contract(
+                    self.repository.session,
+                    event.subscription_id,
+                    event.created_at,
+                )
+        elif (
+            # A renewal is not a new contract: it opens no new withdrawal period.
+            not was_subscribed
+            and subscription.plan_code == PlanCode.PRO
+            and subscription.status == SubscriptionStatus.ACTIVE
+            and subscription.stripe_subscription_id is not None
+        ):
+            record_contract(
+                self.repository.session,
+                workspace_id=subscription.workspace_id,
+                stripe_subscription_id=subscription.stripe_subscription_id,
+                concluded_at=event.created_at,
+                period_end=subscription.current_period_end,
+            )
+            self.repository.flush()
 
     def _resolve_subscription(
         self,

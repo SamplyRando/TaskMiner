@@ -9,7 +9,8 @@
  *   disabled and each route is sent once (see MetaPixelTracker).
  * - The pixel sends the full page URL and referrer with every event, so it is
  *   never loaded, or is paused, on a URL carrying a secret: the `?token=` of
- *   the email verification, password reset and invitation links.
+ *   the email verification, password reset and invitation links. The same
+ *   goes for the withdrawal and termination pages.
  * - Automatic configuration (button clicks, page metadata) is disabled: only
  *   the events below are sent, without any personal data.
  */
@@ -19,6 +20,8 @@ export const META_PIXEL_ID = "1465527144910879";
 const META_PIXEL_SCRIPT_URL = "https://connect.facebook.net/en_US/fbevents.js";
 const PRODUCTION_HOSTNAMES = new Set(["taskminer.app", "www.taskminer.app"]);
 const SENSITIVE_QUERY_PARAMETERS = ["token"];
+/** They carry a contract reference in the fragment. */
+const SENSITIVE_PATHS = new Set(["/resiliation", "/retractation"]);
 const META_COOKIE_NAMES = ["_fbp", "_fbc"];
 
 type MetaCheckoutParameters = {
@@ -85,9 +88,10 @@ const hasSensitiveQuery = (url: string): boolean => {
 };
 
 const isSensitivePage = (): boolean => {
-  const { href, origin } = window.location;
+  const { href, origin, pathname } = window.location;
   const referrer = document.referrer;
   return (
+    SENSITIVE_PATHS.has(pathname) ||
     hasSensitiveQuery(href) ||
     (referrer.startsWith(`${origin}/`) && hasSensitiveQuery(referrer))
   );

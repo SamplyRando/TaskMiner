@@ -44,6 +44,9 @@ PLAN_LIMITS: dict[PlanCode, PlanLimits] = {
     ),
 }
 
+# Displayed price (frontend plan-catalog.ts) and Stripe price must match it.
+PRO_MONTHLY_PRICE_CENTS = 1_200
+
 ENTITLEMENT_STATUSES = {
     SubscriptionStatus.ACTIVE,
     SubscriptionStatus.TRIALING,

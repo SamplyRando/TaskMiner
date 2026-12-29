@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict, StrictBool
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool
 
 
 class BillingCheckoutCreate(BaseModel):
@@ -25,3 +27,36 @@ class BillingWebhookRead(BaseModel):
     received: bool = True
     duplicate: bool
     handled: bool
+
+
+class ContractRequestCreate(BaseModel):
+    """The three facts article 11a allows a trader to ask for, and nothing more."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reference: str = Field(min_length=12, max_length=40)
+    full_name: str = Field(min_length=1, max_length=255)
+    email: EmailStr
+
+
+class ContractRequestRead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reference: str
+    workspace_name: str
+    submitted_at: datetime
+    effective_at: datetime | None
+    email: str
+    acknowledgement_sent: bool
+
+
+class SubscriptionContractRead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reference: str
+    concluded_at: datetime
+    withdrawal_deadline: datetime
+    can_withdraw: bool
+    withdrawal_submitted_at: datetime | None
+    termination_submitted_at: datetime | None
+    ended_at: datetime | None

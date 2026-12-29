@@ -2,6 +2,10 @@ import { ApiError, apiClient } from "@/api/client";
 import type {
   BillingCheckoutRedirect,
   BillingPortalRedirect,
+  ContractRequestInput,
+  ContractRequestKind,
+  ContractRequestReceipt,
+  SubscriptionContract,
 } from "@/types/billing";
 
 export const createBillingCheckout = async (request: {
@@ -20,6 +24,27 @@ export const createBillingPortal = async (
 ): Promise<BillingPortalRedirect> => {
   const response = await apiClient.post<BillingPortalRedirect>(
     `/workspaces/${workspaceId}/billing/portal`,
+  );
+  return response.data;
+};
+
+/** Null for a workspace without contract, and for anyone but its subscriber. */
+export const getSubscriptionContract = async (
+  workspaceId: string,
+): Promise<SubscriptionContract | null> => {
+  const response = await apiClient.get<SubscriptionContract | null>(
+    `/workspaces/${workspaceId}/billing/contract`,
+  );
+  return response.data;
+};
+
+export const submitContractRequest = async (
+  kind: ContractRequestKind,
+  request: ContractRequestInput,
+): Promise<ContractRequestReceipt> => {
+  const response = await apiClient.post<ContractRequestReceipt>(
+    kind === "withdrawal" ? "/billing/withdrawals" : "/billing/terminations",
+    request,
   );
   return response.data;
 };

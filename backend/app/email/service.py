@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from html import escape
 from urllib.parse import urlencode
@@ -60,7 +61,7 @@ class EmailService:
       <div style="border:1px solid #2a2735;border-radius:16px;background:#14131a;padding:32px">
         <h1 style="margin:0 0 16px;font-size:26px;line-height:1.25">Rejoignez {safe_workspace}</h1>
         <p style="margin:0 0 16px;color:#c9c6d4;line-height:1.6">
-          {safe_inviter_name} ({safe_inviter_email}) vous invite à rejoindre ce workspace
+          {safe_inviter_name} ({safe_inviter_email}) vous invite à rejoindre cet espace de travail
           avec le rôle <strong style="color:#f7f7fb">{safe_role}</strong>.
         </p>
         <p style="margin:0 0 24px;color:#c9c6d4;line-height:1.6">
@@ -68,7 +69,7 @@ class EmailService:
         </p>
         <p style="margin:0 0 28px">
           <a href="{safe_url}" style="display:inline-block;border-radius:10px;background:#7c3aed;color:#fff;padding:13px 20px;text-decoration:none;font-weight:700">
-            Rejoindre le workspace
+            Rejoindre l’espace de travail
           </a>
         </p>
         <p style="margin:0 0 8px;color:#8f8b9b;font-size:13px;line-height:1.5">
@@ -84,10 +85,10 @@ class EmailService:
 </html>"""
         text = (
             "TaskMiner\n\n"
-            f"{inviter_name} ({inviter_email}) vous invite à rejoindre le workspace "
+            f"{inviter_name} ({inviter_email}) vous invite à rejoindre l’espace de travail "
             f'"{workspace_name}" avec le rôle {role_label}.\n\n'
             f"Cette invitation expire le {expiration}.\n\n"
-            f"Rejoindre le workspace : {invitation_url}\n\n"
+            f"Rejoindre l’espace de travail : {invitation_url}\n\n"
             "Si vous n’attendiez pas cette invitation, ignorez cet e-mail. "
             "Ne transférez pas ce lien."
         )
@@ -176,7 +177,7 @@ class EmailService:
         due_date = due_at.astimezone(timezone.utc).strftime("%d/%m/%Y à %H:%M UTC")
         destination = "/app/tasks" if is_task else "/app/projects"
         action_url = f"{self.frontend_url}{destination}"
-        context = f"Workspace : {workspace_name}"
+        context = f"Espace de travail : {workspace_name}"
         if project_name is not None:
             context += f" · Projet : {project_name}"
         safe_heading = escape(heading)
@@ -212,6 +213,58 @@ class EmailService:
                 sender=self.sender,
                 recipient=recipient,
                 subject=f"TaskMiner — {heading}",
+                html=html,
+                text=text,
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    def send_notice(
+        self,
+        *,
+        recipient: str,
+        subject: str,
+        heading: str,
+        paragraphs: Sequence[str],
+        action: tuple[str, str] | None,
+        idempotency_key: str,
+    ) -> EmailDeliveryResult:
+        """Send a contractual message that reads and prints well on its own."""
+
+        body = "".join(
+            '<p style="margin:0 0 16px;color:#3f3b4d;line-height:1.6">'
+            f"{escape(paragraph)}</p>"
+            for paragraph in paragraphs
+        )
+        button = ""
+        text_action = ""
+        if action is not None:
+            label, path = action
+            url = f"{self.frontend_url}{path}"
+            button = (
+                f'<p style="margin:8px 0 0"><a href="{escape(url, quote=True)}" '
+                'style="color:#6d3bd1;font-weight:700">'
+                f"{escape(label)}</a></p>"
+            )
+            text_action = f"\n\n{label} : {url}"
+        html = f"""<!doctype html>
+<html lang="fr">
+  <body style="margin:0;background:#f6f5f9;color:#17151f;font-family:Arial,sans-serif">
+    <div style="max-width:600px;margin:0 auto;padding:40px 24px">
+      <p style="margin:0 0 24px;color:#6d3bd1;font-size:18px;font-weight:700">TaskMiner</p>
+      <div style="border:1px solid #e4e1ec;border-radius:12px;background:#fff;padding:32px">
+        <h1 style="margin:0 0 20px;font-size:24px;line-height:1.3">{escape(heading)}</h1>
+        {body}{button}
+      </div>
+    </div>
+  </body>
+</html>"""
+        text = "\n\n".join(["TaskMiner", heading, *paragraphs]) + text_action
+        return self.provider.send(
+            EmailMessage(
+                sender=self.sender,
+                recipient=recipient,
+                subject=subject,
                 html=html,
                 text=text,
                 idempotency_key=idempotency_key,

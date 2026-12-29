@@ -21,6 +21,7 @@ from app.billing.provider import (
     BillingConfigurationError,
     BillingProvider,
 )
+from app.billing.contracts import ContractService
 from app.billing.service import BillingService
 from app.core.config import settings
 from app.core.security import decode_access_token
@@ -420,6 +421,33 @@ def get_email_service(provider: EmailProviderDep) -> EmailService:
 
 
 EmailServiceDep = Annotated[EmailService, Depends(get_email_service)]
+
+
+def build_contract_service(
+    session: Session,
+    email_service: EmailService | None = None,
+) -> ContractService:
+    try:
+        provider: BillingProvider | None = get_billing_provider()
+    except BillingConfigurationError:
+        # A consumer can always withdraw, even while billing is down.
+        provider = None
+    return ContractService(
+        session,
+        email_service or get_email_service(get_email_provider()),
+        provider,
+        operator_email=settings.billing_contact_email,
+    )
+
+
+def get_contract_service(
+    session: SessionDep,
+    email_service: EmailServiceDep,
+) -> ContractService:
+    return build_contract_service(session, email_service)
+
+
+ContractServiceDep = Annotated[ContractService, Depends(get_contract_service)]
 
 
 def get_account_lifecycle_service(

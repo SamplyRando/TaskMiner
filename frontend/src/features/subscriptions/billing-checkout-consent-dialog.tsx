@@ -181,9 +181,10 @@ export function BillingCheckoutConsentDialog({
                   justifier.
                 </p>
                 <p>
-                  Écrivez à hello@taskminer.app en indiquant l’adresse e-mail de
-                  votre compte et l’espace de travail concerné. Le remboursement
-                  intervient au plus tard 14 jours après votre demande.
+                  Vous le faites en ligne, depuis la page Abonnement ou le lien
+                  de votre e-mail de confirmation. Vous pouvez aussi écrire à
+                  hello@taskminer.app. Le remboursement intervient au plus tard
+                  14 jours après votre demande.
                 </p>
               </div>
             </details>

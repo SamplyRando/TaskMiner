@@ -9,7 +9,11 @@ import {
   useBillingCheckout,
   useBillingPortal,
 } from "@/features/subscriptions/billing-hooks";
-import { useWorkspaceSubscription } from "@/features/subscriptions/hooks";
+import { ContractSummary } from "@/features/subscriptions/contract-summary";
+import {
+  useSubscriptionContract,
+  useWorkspaceSubscription,
+} from "@/features/subscriptions/hooks";
 import {
   formatPlanNumber,
   planCatalog,
@@ -72,6 +76,11 @@ export function SubscriptionPage() {
   const portal = useBillingPortal();
   const isPro = subscription.data?.plan === "pro";
   const isOwner = activeWorkspace?.owner_id === currentUserId;
+  const contract = useSubscriptionContract(
+    activeWorkspace?.id ?? null,
+    subscription.data?.plan,
+    isOwner,
+  );
   // Also true once the wait gives up: the payment itself went through.
   const isActivating = paymentReturn === "success" && !isPro;
   const awaitsActivation =
@@ -247,7 +256,9 @@ export function SubscriptionPage() {
           Conditions de l’abonnement
         </Link>
       </p>
-      {isPro && isOwner ? (
+      {contract.data ? <ContractSummary contract={contract.data} /> : null}
+      {/* Subscriptions older than online contracts have no reference. */}
+      {isPro && isOwner && contract.data === null ? (
         <p className="text-muted-foreground text-sm">
           Vous avez souscrit il y a moins de 14 jours en tant que
           consommateur&nbsp;?{" "}

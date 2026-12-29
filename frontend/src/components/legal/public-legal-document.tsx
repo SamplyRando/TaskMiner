@@ -11,7 +11,7 @@ type PublicLegalDocumentProps = {
   description: string;
   eyebrow: string;
   title: string;
-  updatedAt: string;
+  updatedAt?: string;
 };
 
 type LegalSectionProps = {
@@ -91,9 +91,11 @@ export function PublicLegalDocument({
             <p className="text-muted-foreground max-w-3xl text-base leading-7 sm:text-lg">
               {description}
             </p>
-            <p className="text-muted-foreground text-sm">
-              Dernière mise à jour : {updatedAt}
-            </p>
+            {updatedAt ? (
+              <p className="text-muted-foreground text-sm">
+                Dernière mise à jour : {updatedAt}
+              </p>
+            ) : null}
           </header>
 
           {children}
@@ -127,6 +129,22 @@ export function PublicLegalDocument({
                   to="/terms"
                 >
                   Conditions d’utilisation
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="hover:text-foreground hover:underline"
+                  to="/retractation"
+                >
+                  Renoncer au contrat ici
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="hover:text-foreground hover:underline"
+                  to="/resiliation"
+                >
+                  Résilier votre contrat
                 </Link>
               </li>
               <li>

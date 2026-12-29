@@ -30,6 +30,8 @@ const footerColumns: { links: FooterLink[]; title: string }[] = [
       { href: "/privacy", label: "Confidentialité" },
       { href: "/terms", label: "Conditions d’utilisation" },
       { href: "/terms", label: "Médiation (CGU, art. 16)" },
+      { href: "/retractation", label: "Renoncer au contrat ici" },
+      { href: "/resiliation", label: "Résilier votre contrat" },
       // No href: reopens the cookie choices instead of navigating.
       { label: "Gestion des cookies" },
     ],

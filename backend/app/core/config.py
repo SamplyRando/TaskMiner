@@ -197,6 +197,11 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="TASKMINER_EMAIL_FROM",
     )
+    billing_contact_email: str = Field(
+        default="hello@taskminer.app",
+        validation_alias="TASKMINER_BILLING_CONTACT_EMAIL",
+        description="Receives withdrawals to refund and terminations.",
+    )
     frontend_url: AnyHttpUrl = Field(
         default=AnyHttpUrl("http://localhost:3000"),
         validation_alias="TASKMINER_FRONTEND_URL",

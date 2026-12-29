@@ -8,7 +8,7 @@
   ],
   "headers": [
     {
-      "source": "/(app|login|register|forgot-password|reset-password|verify-email|invitations)(.*)",
+      "source": "/(app|login|register|forgot-password|reset-password|verify-email|invitations|resiliation|retractation)(.*)",
       "headers": [
         {
           "key": "X-Robots-Tag",
