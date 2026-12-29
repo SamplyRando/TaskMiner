@@ -32,3 +32,27 @@ Baseline avant travaux : backend 904 tests OK, frontend 540 tests OK, lint/types
 - [x] 1. Audit, branche, environnement de test isolé
 - [x] 2. Modèle de données et migration `a9b4d7e2c5f3` (testée dans les deux sens)
 - [x] 3. Espace automatique, planificateur IA, persistance, filtres, entonnoir : 967 tests backend OK
+- [x] 4. Interface : accueil, brief IA, relecture du plan, page projet, tâches, navigation, abonnement
+- [x] 5. SEO, accessibilité, confidentialité, entonnoir produit
+- [x] 6. Parcours réels dans Chrome, cycle Stripe en mode test, six largeurs, mode sombre
+- [x] 7. Documentation, mise en production et retour arrière (`docs/DEPLOYMENT.md`)
+
+## Résultats
+
+| Contrôle | Résultat |
+|---|---|
+| Backend | 968 tests OK, ruff et mypy OK |
+| Frontend | 571 tests OK, TypeScript, ESLint, Prettier et build OK |
+| Parcours navigateur | 27 / 27 (fournisseur IA simulé) |
+| Accessibilité (axe, WCAG A et AA) | aucune erreur sur les écrans testés, clair et sombre |
+| Largeurs 375, 390, 768, 1024, 1440, 1920 | 14 pages, aucun débordement ni erreur console |
+| Migration | montée, descente, remontée OK ; ancien code vérifié sur le nouveau schéma |
+
+## Reste à faire
+
+- Essayer la génération avec le vrai fournisseur OpenAI : jamais appelé pendant la refonte.
+- Compléter les mentions « À COMPLÉTER » des conditions et de la page confidentialité.
+- Faire valider le parcours de rétractation : il passe par e-mail, sans fonction en ligne dédiée.
+- Mettre à jour le logo et la description du produit dans Stripe.
+- Les jours fériés ne sont pas pris en compte dans le calcul des dates.
+- Le seuil de couverture frontend (95 %) n'était pas atteint avant la refonte et ne l'est toujours pas.

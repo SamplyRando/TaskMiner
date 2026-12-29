@@ -26,6 +26,18 @@ centralise cet en-tête dans son client Axios.
 | Dashboard | `/api/v1/dashboard` | agrégats et projets récents paginés |
 | Activité | `/api/v1/workspaces/{id}/activities` | historique paginé et flux SSE |
 | Audit | `/api/v1/workspaces/{id}/audit` | historique filtré et flux SSE sécurisé |
+| Assistant IA | `/api/v1/ai` | plan de projet, recalcul des dates, création transactionnelle |
+| Mesure | `/api/v1/product-events` | étapes du parcours, sans contenu métier |
+
+### Parcours principal
+
+| Route | Rôle |
+| --- | --- |
+| `POST /workspaces/ensure-default` | crée le premier espace si nécessaire ; idempotent et verrouillé par compte |
+| `GET /dashboard/home` | données de l'accueil : retards, jour, semaine, projets récents |
+| `POST /ai/project-plan` | propose un plan validé et daté par le serveur ; rien n'est enregistré |
+| `POST /ai/project-plan/schedule` | recalcule les dates sans appel au fournisseur IA ni consommation de quota |
+| `POST /ai/project-plan/apply` | crée projet, jalons, tâches, sous-tâches et dépendances en une transaction, avec clé d'idempotence |
 
 Les routes imbriquées permettent également la création et la liste des tâches,
 commentaires, pièces jointes, membres et invitations dans leur ressource parente.

@@ -8,6 +8,12 @@ possible les principes du versionnement sémantique.
 
 ### Ajouté
 
+- Espace de travail personnel créé à la première connexion, sans doublon.
+- Accueil centré sur le brief, avec tâches en retard, du jour et de la semaine.
+- Page projet : phases, jalons, dépendances, sous-tâches, avancement, Kanban.
+- Plan IA validé et daté par le serveur, avec alerte sur les délais irréalistes.
+- Filtres par responsable, projet, priorité, statut, retard et blocage.
+- Page Abonnement et entonnoir produit interne.
 - Identité TaskMiner complète : logo, favicon, métadonnées sociales, manifest et
   préparation PWA.
 - Présentation mobile en cartes pour les tableaux métier.
@@ -22,6 +28,11 @@ possible les principes du versionnement sémantique.
 
 ### Corrigé
 
+- Pages bloquées en chargement lorsqu'aucun espace de travail n'existe.
+- Jalons, dépendances et ordre des tâches perdus à la création d'un plan IA.
+- Quota IA consommé par les pannes du fournisseur.
+- Données d'un compte visibles après déconnexion dans le même navigateur.
+- Tâches affichées en retard le jour même de leur échéance.
 - Navigation de la Sidebar hors écran retirée de l'ordre de tabulation mobile.
 - Protection globale contre les débordements horizontaux involontaires.
 

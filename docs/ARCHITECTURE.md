@@ -72,6 +72,19 @@ l'état de session et aux préférences de navigation. Les mutations invalident 
 clés concernées et utilisent des mises à jour optimistes uniquement lorsqu'un
 rollback fiable est possible.
 
+## Plan de projet IA
+
+1. Le modèle propose phases, tâches, estimations, priorités et dépendances dans un
+   schéma strict. Il ne décide pas des dates.
+2. Le serveur valide la réponse : références, doublons, boucles, champs manquants.
+   Les nouvelles tentatives sont limitées.
+3. Le planificateur calcule les dates en jours ouvrés, dans l'ordre des dépendances,
+   à partir du jour courant de l'utilisateur. Un délai trop court est signalé avec
+   une autre date. Les jours fériés ne sont pas pris en compte.
+4. L'utilisateur modifie, puis valide. Tout est créé dans une seule transaction.
+
+Une génération en échec côté fournisseur ne consomme pas le quota mensuel.
+
 ## Données et sécurité
 
 - PostgreSQL stocke les données relationnelles, préférences, événements et logs.
