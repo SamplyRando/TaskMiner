@@ -20,7 +20,7 @@ export const getBillingErrorMessage = (error: unknown): string | null => {
       isRecord(detail) &&
       detail.code === "billing_immediate_service_consent_required"
     ) {
-      return "Cochez la demande d’accès immédiat pour continuer vers le paiement.";
+      return "Votre demande d’accès immédiat n’a pas été enregistrée. Réessayez pour continuer.";
     }
   }
   if (error.status === 503) {

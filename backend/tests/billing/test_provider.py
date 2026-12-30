@@ -66,8 +66,10 @@ def test_billing_requires_all_three_server_values() -> None:
     assert settings.billing_enabled is False
 
 
+@pytest.mark.parametrize("include_attempt_id", [False, True])
 def test_checkout_uses_backend_price_workspace_metadata_and_known_customer(
     monkeypatch: pytest.MonkeyPatch,
+    include_attempt_id: bool,
 ) -> None:
     provider = configured_provider()
     captured: dict[str, object] = {}
@@ -94,6 +96,7 @@ def test_checkout_uses_backend_price_workspace_metadata_and_known_customer(
         CheckoutSessionRequest(
             workspace_id=workspace_id,
             attempt_id=attempt_id,
+            include_attempt_id=include_attempt_id,
             customer_email="owner@example.com",
             customer_id="cus_existing",
             price_id="price_test_pro",
@@ -113,9 +116,10 @@ def test_checkout_uses_backend_price_workspace_metadata_and_known_customer(
     notice = params["custom_text"]["submit"]["message"]
     assert "Commande avec obligation de paiement : 12,00 €" in notice
     assert params["metadata"] == {"workspace_id": str(workspace_id)}
-    assert params["subscription_data"] == {
-        "metadata": {"workspace_id": str(workspace_id)}
-    }
+    subscription_metadata = {"workspace_id": str(workspace_id)}
+    if include_attempt_id:
+        subscription_metadata["checkout_attempt_id"] = str(attempt_id)
+    assert params["subscription_data"] == {"metadata": subscription_metadata}
     assert isinstance(params["expires_at"], int)
     assert captured["options"] == {
         "idempotency_key": f"taskminer-pro-checkout-{workspace_id}-{attempt_id}"
@@ -276,6 +280,7 @@ def test_real_signature_verification_and_event_normalization() -> None:
     webhook_secret = "stripe-test-webhook-secret"
     provider = StripeBillingProvider("stripe-test-secret", webhook_secret)
     workspace_id = uuid4()
+    attempt_id = uuid4()
     timestamp = int(time.time())
     payload = json.dumps(
         {
@@ -287,7 +292,10 @@ def test_real_signature_verification_and_event_normalization() -> None:
                     "id": "sub_test",
                     "customer": "cus_test",
                     "status": "active",
-                    "metadata": {"workspace_id": str(workspace_id)},
+                    "metadata": {
+                        "workspace_id": str(workspace_id),
+                        "checkout_attempt_id": str(attempt_id),
+                    },
                     "cancel_at_period_end": False,
                     "cancel_at": timestamp + 3600,
                     "current_period_start": timestamp - 60,
@@ -308,6 +316,7 @@ def test_real_signature_verification_and_event_normalization() -> None:
 
     assert event.event_id == "evt_test_subscription"
     assert event.workspace_id == workspace_id
+    assert event.checkout_attempt_id == attempt_id
     assert event.customer_id == "cus_test"
     assert event.subscription_id == "sub_test"
     assert event.price_id == "price_test_pro"

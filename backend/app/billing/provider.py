@@ -26,6 +26,7 @@ class CheckoutSessionRequest:
     success_url: str
     cancel_url: str
     expires_at: datetime
+    include_attempt_id: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class BillingEvent:
     cancel_at_period_end: bool
     cancel_at: datetime | None
     checkout_session_id: str | None = None
+    checkout_attempt_id: UUID | None = None
 
 
 @dataclass(frozen=True)

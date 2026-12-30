@@ -1,4 +1,5 @@
 import { ApiError, apiClient } from "@/api/client";
+import type { ImmediateAccessRequest } from "@/features/subscriptions/checkout-consent";
 import type {
   BillingCheckoutRedirect,
   BillingPortalRedirect,
@@ -8,13 +9,15 @@ import type {
   SubscriptionContract,
 } from "@/types/billing";
 
-export const createBillingCheckout = async (request: {
-  immediateServiceRequested: boolean;
-  workspaceId: string;
-}): Promise<BillingCheckoutRedirect> => {
+export const createBillingCheckout = async (
+  request: ImmediateAccessRequest & { workspaceId: string },
+): Promise<BillingCheckoutRedirect> => {
   const response = await apiClient.post<BillingCheckoutRedirect>(
     `/workspaces/${request.workspaceId}/billing/checkout`,
-    { immediate_service_requested: request.immediateServiceRequested },
+    {
+      immediate_service_requested: request.immediateServiceRequested,
+      consent_text_version: request.consentTextVersion,
+    },
   );
   return response.data;
 };

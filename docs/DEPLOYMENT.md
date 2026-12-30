@@ -234,6 +234,15 @@ Stripe, tandis qu'une session expirée libère une nouvelle tentative. Si deux
 événements Stripe ont le même timestamp, le backend réconcilie une seule fois
 l'état courant de la subscription auprès de Stripe avant de persister.
 
+Pour le passage à la demande d’accès immédiat par bouton (`2026-12-30-v3`),
+mettre à jour l’API **et** le service `process_contract_requests` avant le
+frontend. L’ancienne API refuse le champ `consent_text_version` (422). La
+nouvelle accepte toujours les clients à case à cocher. Une tentative déjà
+ouverte conserve sa preuve initiale. En cas de retour arrière du frontend,
+conserver les lecteurs de preuves v3 pour les confirmations en attente.
+Tester le paiement en Preview uniquement avec une API de test isolée,
+Stripe en mode test et des URL de retour pointant vers cette Preview.
+
 Si un ancien doublon de subscription est détecté pour le même
 `metadata.workspace_id`, ne jamais corriger directement les IDs en base ni
 résilier automatiquement. Identifier la subscription canonique dans Stripe,

@@ -1,4 +1,10 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,6 +46,8 @@ const mockedCheckout = vi.mocked(createBillingCheckout);
 const mockedPortal = vi.mocked(createBillingPortal);
 const mockedRedirect = vi.mocked(redirectToBillingUrl);
 const mockedTrack = vi.mocked(metaPixel.track);
+
+const confirmLabel = "Demander l’accès immédiat et continuer";
 
 const renderPage = (path = "/app/subscription") =>
   renderWithQuery(
@@ -98,10 +106,10 @@ describe("SubscriptionPage", () => {
     act(() => {
       useWorkspaceStore.setState({ activeWorkspaceId: invitedWorkspace.id });
     });
-    expect(await screen.findByText("TaskMiner Pro")).toBeInTheDocument();
     expect(
-      screen.getByText("Facturation gérée par le propriétaire"),
+      await screen.findByText("Facturation gérée par le propriétaire"),
     ).toBeInTheDocument();
+    expect(screen.getByText("TaskMiner Pro")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Gérer l’abonnement" }),
     ).toBeNull();
@@ -129,31 +137,35 @@ describe("SubscriptionPage", () => {
         name: "TaskMiner Pro",
       }),
     ).toBeInTheDocument();
-    const consent = screen.getByRole("checkbox", {
-      name: /Je demande à bénéficier de l’accès Pro dès la validation de mon\s+paiement/,
-    });
-    const continueButton = screen.getByRole("button", {
-      name: "Continuer vers le paiement",
-    });
-    expect(consent).not.toBeChecked();
-    expect(continueButton).toBeDisabled();
+    const modal = within(screen.getByRole("dialog"));
+    expect(modal.queryByRole("checkbox")).toBeNull();
+    expect(modal.queryByRole("table")).toBeNull();
+    expect(modal.getByText(workspaceFixture.name)).toBeInTheDocument();
+    const continueButton = modal.getByRole("button", { name: confirmLabel });
+    expect(continueButton).toBeEnabled();
+    expect(continueButton).not.toHaveFocus();
+    expect(continueButton).toHaveAccessibleDescription(
+      /Renouvellement mensuel automatique.*Résiliation en ligne.*au prorata.*Je demande l’activation de Pro dès le paiement, avant la fin des 14 jours de rétractation.*service entièrement exécuté.*Paiement sécurisé par Stripe/,
+    );
+    for (const benefit of [
+      "Jusqu’à 50 projets",
+      "Jusqu’à 15 membres",
+      "500 requêtes IA par mois",
+    ]) {
+      expect(modal.getByText(benefit)).toBeVisible();
+    }
+    expect(modal.getByText("12 €")).toBeVisible();
     expect(
-      screen.getByText(/avant la fin du délai de rétractation de 14 jours/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /moins la part correspondant aux jours d’accès déjà fournis/,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Prix total, sans frais supplémentaires/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Renouvellement automatique chaque mois/),
-    ).toBeInTheDocument();
+      modal.getByRole("link", { name: /Conditions d’abonnement/ }),
+    ).toHaveAttribute("href", "/terms#abonnement");
+    expect(modal.getByRole("link", { name: /Rétractation/ })).toHaveAttribute(
+      "href",
+      "/terms#retractation",
+    );
+    expect(mockedCheckout).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
     expect(mockedCheckout).not.toHaveBeenCalled();
 
-    await user.click(consent);
     fireEvent.click(continueButton);
     fireEvent.click(continueButton);
 
@@ -164,6 +176,7 @@ describe("SubscriptionPage", () => {
     expect(mockedCheckout).toHaveBeenCalledWith(
       {
         immediateServiceRequested: true,
+        consentTextVersion: "2026-12-30-v3",
         workspaceId: workspaceFixture.id,
       },
       expect.anything(),
@@ -204,18 +217,11 @@ describe("SubscriptionPage", () => {
     await user.click(
       await screen.findByRole("button", { name: "Passer à Pro" }),
     );
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: /Je demande à bénéficier de l’accès Pro dès la validation de mon\s+paiement/,
-      }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Continuer vers le paiement" }),
-    );
+    await user.click(screen.getByRole("button", { name: confirmLabel }));
 
     expect(
       await screen.findByText(
-        "Cochez la demande d’accès immédiat pour continuer vers le paiement.",
+        "Votre demande d’accès immédiat n’a pas été enregistrée. Réessayez pour continuer.",
       ),
     ).toBeInTheDocument();
     expect(mockedRedirect).not.toHaveBeenCalled();
@@ -263,11 +269,54 @@ describe("SubscriptionPage", () => {
     await user.click(
       await screen.findByRole("button", { name: "Passer à Pro" }),
     );
-    await user.click(
-      screen.getByRole("button", { name: "Rester sur l’offre gratuite" }),
-    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Passer à Pro" }),
+      ).toHaveFocus();
+    });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mockedCheckout).not.toHaveBeenCalled();
+  });
+
+  it("does not keep an offer open when the workspace changes", async () => {
+    const other = { ...workspaceFixture, id: "other", name: "Équipe" };
+    mockedListWorkspaces.mockResolvedValue([workspaceFixture, other]);
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Passer à Pro" }),
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    act(() => {
+      useWorkspaceStore.setState({ activeWorkspaceId: other.id });
+    });
+    expect(await screen.findByText(other.name)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mockedCheckout).not.toHaveBeenCalled();
+  });
+
+  it("keeps the confirmation open after a provider failure and allows retry", async () => {
+    mockedCheckout.mockRejectedValueOnce(
+      new ApiError("raw provider error", 502),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Passer à Pro" }),
+    );
+    const button = screen.getByRole("button", { name: confirmLabel });
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /temporairement indisponible/,
+    );
+    expect(mockedRedirect).not.toHaveBeenCalled();
+    expect(mockedTrack).not.toHaveBeenCalled();
+    expect(button).toBeEnabled();
+    await user.click(button);
+    await waitFor(() => {
+      expect(mockedRedirect).toHaveBeenCalledOnce();
+    });
+    expect(mockedTrack).toHaveBeenCalledOnce();
   });
 
   it("waits for the activation after a successful payment", async () => {
