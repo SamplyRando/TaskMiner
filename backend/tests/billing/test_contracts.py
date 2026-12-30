@@ -1,5 +1,6 @@
 from collections.abc import Generator
 from datetime import date, datetime, timedelta, timezone
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 import pytest
@@ -11,6 +12,8 @@ from app.api.deps import (
     get_billing_provider_dependency,
     get_email_provider,
 )
+from app.billing.consent import IMMEDIATE_SERVICE_CONSENT_TYPE
+from app.billing.contract_emails import contract_confirmation
 from app.billing.contracts import new_reference, normalize_reference
 from app.billing.legal import (
     PARIS,
@@ -77,15 +80,24 @@ def subscribe(
     provider: StubBillingProvider,
     *,
     concluded_at: datetime | None = None,
+    legacy: bool = False,
 ) -> str:
     """Go through the consent, Checkout and the activation webhook."""
 
-    client.post(
+    checkout = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json=CHECKOUT_CONSENT_PAYLOAD,
+        json={"immediate_service_requested": True}
+        if legacy
+        else CHECKOUT_CONSENT_PAYLOAD,
     )
-    provider.event = make_event(workspace.id, created_at=concluded_at)
+    assert checkout.status_code == 200
+    request = provider.checkout_requests[-1]
+    provider.event = make_event(
+        workspace.id,
+        created_at=concluded_at,
+        checkout_attempt_id=request.attempt_id if request.include_attempt_id else None,
+    )
     response = client.post("/api/v1/billing/stripe/webhook", content=b"{}")
     assert response.status_code == 200
     contract = client.get(
@@ -156,7 +168,12 @@ def test_a_subscription_is_confirmed_once_on_a_durable_medium(
         reference,
         "12,00 € par mois",
         "TVA non applicable",
-        "Je demande à bénéficier de l’accès Pro",
+        "Je demande l’activation de Pro dès le paiement, avant la fin des 14 jours "
+        "de rétractation. Je comprends que ce droit prend fin une fois le service "
+        "entièrement exécuté.",
+        "Demander l’accès immédiat et continuer",
+        "Consommateurs, vous pouvez vous rétracter en ligne depuis Abonnement. "
+        "Seul le service déjà fourni est dû au prorata.",
         "Droit de rétractation",
         "renouvelé automatiquement",
         "SIREN 988 573 580",
@@ -167,6 +184,7 @@ def test_a_subscription_is_confirmed_once_on_a_durable_medium(
     consent = database_session.scalar(select(BillingCheckoutConsent))
     contract = database_session.scalar(select(SubscriptionContract))
     assert consent is not None and contract is not None
+    assert contract.consent_text_version == consent.text_version == "2026-12-30-v3"
     assert contract.consent_accepted_at == consent.accepted_at
     assert contract.confirmation_sent_at is not None
 
@@ -180,6 +198,79 @@ def test_a_subscription_is_confirmed_once_on_a_durable_medium(
 
     assert database_session.scalar(select(func.count(SubscriptionContract.id))) == 1
     assert len(mailbox.messages) == 1
+
+
+def test_legacy_checkout_and_historical_confirmation_keep_their_own_wording(
+    client: TestClient,
+    workspace: CreatedWorkspace,
+    database_session: Session,
+    stripe_stub: StubBillingProvider,
+    mailbox: Mailbox,
+) -> None:
+    subscribe(client, workspace, stripe_stub, legacy=True)
+    contract = database_session.scalars(select(SubscriptionContract)).one()
+    [message] = mailbox.to(workspace.owner.email)
+    assert contract.consent_text_version == "2026-12-29-v2"
+    assert (
+        "Je demande à bénéficier de l’accès Pro dès la validation de mon paiement"
+        in message.text
+    )
+    assert "Bouton utilisé" not in message.text
+
+    contract.consent_text_version = "2026-09-12-v1"
+    text = " ".join(contract_confirmation(contract).paragraphs)
+    assert "Je demande que l’accès à TaskMiner Pro commence immédiatement" in text
+    assert "Bouton utilisé" not in text
+    contract.consent_text_version = "unknown"
+    assert "Votre demande du" not in " ".join(
+        contract_confirmation(contract).paragraphs
+    )
+
+
+@pytest.mark.parametrize("match", ["original", "unknown", "absent", "other_owner"])
+def test_contract_never_infers_button_click_from_latest_workspace_consent(
+    client: TestClient,
+    workspace: CreatedWorkspace,
+    database_session: Session,
+    stripe_stub: StubBillingProvider,
+    mailbox: Mailbox,
+    match: str,
+) -> None:
+    # A webhook may be delayed past a subsequent checkout attempt.
+    original_id = uuid4()
+    accepted_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    for attempt_id, timestamp in [
+        (original_id, accepted_at),
+        (uuid4(), accepted_at + timedelta(minutes=45)),
+    ]:
+        database_session.add(
+            BillingCheckoutConsent(
+                workspace_id=workspace.id,
+                user_id=None if match == "other_owner" else workspace.owner.id,
+                checkout_attempt_id=attempt_id,
+                consent_type=IMMEDIATE_SERVICE_CONSENT_TYPE,
+                text_version="2026-12-30-v3",
+                accepted_at=timestamp,
+            )
+        )
+    database_session.commit()
+    stripe_stub.event = make_event(
+        workspace.id,
+        checkout_attempt_id={"absent": None, "unknown": uuid4()}.get(
+            match, original_id
+        ),
+    )
+    response = client.post("/api/v1/billing/stripe/webhook", content=b"{}")
+    assert response.status_code == 200
+    contract = database_session.scalars(select(SubscriptionContract)).one()
+    [message] = mailbox.to(workspace.owner.email)
+    if match == "original":
+        assert contract.consent_accepted_at == accepted_at
+        assert "Demander l’accès immédiat et continuer" in message.text
+    else:
+        assert contract.consent_accepted_at is None
+        assert contract.consent_text_version is None
+        assert "Votre demande du" not in message.text
 
 
 def test_a_consumer_withdraws_without_signing_in(

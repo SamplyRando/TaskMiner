@@ -4,8 +4,9 @@ from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 from app.billing.consent import (
-    IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION,
+    CHECKBOX_CONSENT_VERSION,
     IMMEDIATE_SERVICE_CONSENT_TYPE,
+    LEGACY_CONSENT_VERSIONS,
 )
 from app.billing.contracts import end_contract, record_contract
 from app.billing.provider import (
@@ -83,6 +84,7 @@ class BillingService:
         workspace_id: UUID,
         *,
         immediate_service_requested: bool,
+        consent_text_version: str | None = None,
     ) -> BillingRedirect:
         workspace = self.permission_service.require_workspace_view(user, workspace_id)
         if workspace.owner_id != user.id:
@@ -123,21 +125,22 @@ class BillingService:
             and subscription.stripe_checkout_expires_at > now
             else None
         )
-        if (
-            self.repository.get_checkout_consent(
-                workspace_id,
-                attempt_id,
-                IMMEDIATE_SERVICE_CONSENT_TYPE,
-            )
-            is None
-        ):
-            self.repository.create_checkout_consent(
+        consent = self.repository.get_checkout_consent(
+            workspace_id,
+            attempt_id,
+            IMMEDIATE_SERVICE_CONSENT_TYPE,
+        )
+        if consent is None:
+            consent = self.repository.create_checkout_consent(
                 workspace_id=workspace_id,
                 user_id=user.id,
                 checkout_attempt_id=attempt_id,
                 consent_type=IMMEDIATE_SERVICE_CONSENT_TYPE,
-                text_version=IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION,
+                text_version=consent_text_version or CHECKBOX_CONSENT_VERSION,
             )
+        # A retry across releases must send identical Stripe parameters under
+        # the same idempotency key and keep the original timestamp and wording.
+        include_attempt_id = consent.text_version not in LEGACY_CONSENT_VERSIONS
         customer_id = subscription.stripe_customer_id
         self.repository.flush()
         self.repository.commit()
@@ -155,6 +158,7 @@ class BillingService:
                 success_url=self.success_url,
                 cancel_url=self.cancel_url,
                 expires_at=expires_at,
+                include_attempt_id=include_attempt_id,
             )
         )
         current = self.repository.get_for_workspace(workspace_id, for_update=True)
@@ -277,6 +281,7 @@ class BillingService:
                 stripe_subscription_id=subscription.stripe_subscription_id,
                 concluded_at=event.created_at,
                 period_end=subscription.current_period_end,
+                checkout_attempt_id=event.checkout_attempt_id,
             )
             self.repository.flush()
 

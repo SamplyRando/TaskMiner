@@ -48,6 +48,9 @@ class StripeBillingProvider:
         request: CheckoutSessionRequest,
     ) -> BillingCheckoutSession:
         metadata = {"workspace_id": str(request.workspace_id)}
+        subscription_metadata = metadata.copy()
+        if request.include_attempt_id:
+            subscription_metadata["checkout_attempt_id"] = str(request.attempt_id)
         params: stripe.params.checkout.SessionCreateParams = {
             "cancel_url": request.cancel_url,
             "client_reference_id": str(request.workspace_id),
@@ -55,7 +58,7 @@ class StripeBillingProvider:
             "metadata": metadata,
             "mode": "subscription",
             "success_url": request.success_url,
-            "subscription_data": {"metadata": metadata},
+            "subscription_data": {"metadata": subscription_metadata},
             "expires_at": ceil(request.expires_at.timestamp()),
             "locale": "fr",
             # Shown by Stripe right next to the button that concludes the contract.
@@ -194,7 +197,7 @@ def _normalize_event(raw: Mapping[str, object]) -> BillingEvent:
     data = _mapping(raw.get("data"))
     obj = _mapping(data.get("object"))
     metadata = _mapping(obj.get("metadata"))
-    workspace_id = _workspace_id(metadata.get("workspace_id"))
+    workspace_id = _metadata_uuid(metadata.get("workspace_id"))
 
     event_customer = _identifier(obj.get("customer"))
     event_subscription = _identifier(obj.get("subscription"))
@@ -225,6 +228,7 @@ def _normalize_event(raw: Mapping[str, object]) -> BillingEvent:
             if event_type.startswith("checkout.session.")
             else None
         ),
+        checkout_attempt_id=_metadata_uuid(metadata.get("checkout_attempt_id")),
     )
 
 
@@ -235,7 +239,7 @@ def _normalize_subscription_state(
     provider_status = _required_string(obj.get("status"))
     metadata = _mapping(obj.get("metadata"))
     return BillingSubscriptionState(
-        workspace_id=_workspace_id(metadata.get("workspace_id")),
+        workspace_id=_metadata_uuid(metadata.get("workspace_id")),
         customer_id=_identifier(obj.get("customer")),
         subscription_id=subscription_id,
         price_id=_price_id(obj),
@@ -268,7 +272,7 @@ def _identifier(value: object) -> str | None:
     return _optional_string(_mapping(value).get("id"))
 
 
-def _workspace_id(value: object) -> UUID | None:
+def _metadata_uuid(value: object) -> UUID | None:
     raw = _optional_string(value)
     if raw is None:
         return None

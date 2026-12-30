@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.billing.consent import IMMEDIATE_SERVICE_CONSENT_TYPE, LEGACY_CONSENT_VERSIONS
 from app.billing.contract_emails import (
     Notice,
     contract_confirmation,
@@ -71,6 +72,7 @@ def record_contract(
     stripe_subscription_id: str,
     concluded_at: datetime,
     period_end: datetime | None,
+    checkout_attempt_id: UUID | None,
 ) -> None:
     """Add the contract to the caller's transaction, once per Stripe subscription."""
 
@@ -85,12 +87,25 @@ def record_contract(
     owner = session.get(User, workspace.owner_id)
     if owner is None:
         return
-    consent = session.scalar(
-        select(BillingCheckoutConsent)
-        .where(BillingCheckoutConsent.workspace_id == workspace_id)
-        .order_by(BillingCheckoutConsent.accepted_at.desc())
-        .limit(1)
+    evidence = select(BillingCheckoutConsent).where(
+        BillingCheckoutConsent.workspace_id == workspace_id,
+        BillingCheckoutConsent.user_id == owner.id,
+        BillingCheckoutConsent.consent_type == IMMEDIATE_SERVICE_CONSENT_TYPE,
     )
+    if checkout_attempt_id is not None:
+        consent = session.scalar(
+            evidence.where(
+                BillingCheckoutConsent.checkout_attempt_id == checkout_attempt_id
+            )
+        )
+    else:
+        # Older checkbox checkouts carried only a workspace ID. Never attribute
+        # a button click to a subscription without its matching attempt ID.
+        consent = session.scalar(
+            evidence.order_by(BillingCheckoutConsent.accepted_at.desc()).limit(1)
+        )
+        if consent is not None and consent.text_version not in LEGACY_CONSENT_VERSIONS:
+            consent = None
     session.add(
         SubscriptionContract(
             reference=new_reference(),

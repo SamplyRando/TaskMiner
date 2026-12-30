@@ -2,10 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.billing.consent import (
-    IMMEDIATE_SERVICE_CONSENT_TEXT,
-    IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION,
-)
+from app.billing.consent import CONSENT_COPIES
 from app.billing.legal import (
     REFUND_DAYS,
     SELLER,
@@ -49,14 +46,16 @@ def contract_confirmation(contract: SubscriptionContract) -> Notice:
         "sa résiliation. Vous pouvez résilier en ligne à tout moment ; l’accès Pro "
         "reste ouvert jusqu’à la fin du mois payé.",
     ]
-    if (
-        contract.consent_accepted_at is not None
-        and contract.consent_text_version == IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION
-    ):
+    consent = CONSENT_COPIES.get(contract.consent_text_version or "")
+    if contract.consent_accepted_at is not None and consent is not None:
         paragraphs.append(
             f"Votre demande du {format_moment(contract.consent_accepted_at)} : "
-            f"« {IMMEDIATE_SERVICE_CONSENT_TEXT} »"
+            f"« {consent.request} »"
         )
+        if consent.button:
+            paragraphs.append(f"Bouton utilisé : « {consent.button} »")
+        if consent.information:
+            paragraphs.append(consent.information)
     paragraphs += [
         "Droit de rétractation (consommateurs) : vous pouvez changer d’avis sans "
         f"motif jusqu’au {format_day(contract.withdrawal_deadline)} inclus, avec le "

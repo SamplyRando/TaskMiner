@@ -65,6 +65,7 @@ def create_checkout_session(
             current_user,
             workspace_id,
             immediate_service_requested=payload.immediate_service_requested,
+            consent_text_version=payload.consent_text_version,
         )
     except WorkspaceNotFoundError as exc:
         raise HTTPException(

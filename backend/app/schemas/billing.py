@@ -1,12 +1,23 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, field_validator
+
+from app.billing.consent import IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION
 
 
 class BillingCheckoutCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     immediate_service_requested: StrictBool
+    # The former checkbox client sent only the mandatory boolean.
+    consent_text_version: str | None = None
+
+    @field_validator("consent_text_version")
+    @classmethod
+    def validate_consent_version(cls, value: str | None) -> str:
+        if value != IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION:
+            raise ValueError("Unsupported consent version.")
+        return value
 
 
 class BillingCheckoutRead(BaseModel):

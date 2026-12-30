@@ -49,7 +49,10 @@ from tests.factories import (
 )
 
 
-CHECKOUT_CONSENT_PAYLOAD = {"immediate_service_requested": True}
+CHECKOUT_CONSENT_PAYLOAD = {
+    "immediate_service_requested": True,
+    "consent_text_version": "2026-12-30-v3",
+}
 
 
 class StubBillingProvider:
@@ -131,6 +134,7 @@ def make_event(
     cancel_at_period_end: bool = False,
     cancel_at: datetime | None = None,
     checkout_session_id: str | None = None,
+    checkout_attempt_id: UUID | None = None,
 ) -> BillingEvent:
     now = created_at or datetime.now(timezone.utc)
     return BillingEvent(
@@ -148,6 +152,7 @@ def make_event(
         cancel_at_period_end=cancel_at_period_end,
         cancel_at=cancel_at,
         checkout_session_id=checkout_session_id,
+        checkout_attempt_id=checkout_attempt_id,
     )
 
 
@@ -264,6 +269,7 @@ def test_owner_checkout_uses_server_price_and_reuses_customer(
     assert request.price_id == "price_test_pro"
     assert request.customer_id == "cus_existing"
     assert request.workspace_id == workspace.id
+    assert request.include_attempt_id is True
     assert str(request.attempt_id) != "00000000-0000-0000-0000-000000000000"
 
     consent = database_session.scalar(
@@ -279,11 +285,19 @@ def test_owner_checkout_uses_server_price_and_reuses_customer(
     assert consent.accepted_at.tzinfo is not None
 
 
+@pytest.mark.parametrize(
+    "consent",
+    [
+        {"immediate_service_requested": False},
+        {**CHECKOUT_CONSENT_PAYLOAD, "immediate_service_requested": False},
+    ],
+)
 def test_checkout_rejects_missing_explicit_consent_without_side_effects(
     client: TestClient,
     workspace: CreatedWorkspace,
     database_session: Session,
     monkeypatch: pytest.MonkeyPatch,
+    consent: dict[str, object],
 ) -> None:
     provider = StubBillingProvider()
     override_billing(monkeypatch, provider)
@@ -291,7 +305,7 @@ def test_checkout_rejects_missing_explicit_consent_without_side_effects(
     response = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json={"immediate_service_requested": False},
+        json=consent,
     )
 
     assert response.status_code == 422
@@ -307,6 +321,36 @@ def test_checkout_rejects_missing_explicit_consent_without_side_effects(
     )
     assert subscription is not None
     assert subscription.checkout_attempt_id is None
+    assert database_session.scalar(select(func.count(BillingCheckoutConsent.id))) == 0
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"consent_text_version": "2026-12-30-v3"},
+        {**CHECKOUT_CONSENT_PAYLOAD, "immediate_service_requested": "true"},
+        {**CHECKOUT_CONSENT_PAYLOAD, "consent_text_version": None},
+        {**CHECKOUT_CONSENT_PAYLOAD, "consent_text_version": "2026-12-29-v2"},
+        {**CHECKOUT_CONSENT_PAYLOAD, "consent_text_version": "unrecognized"},
+    ],
+)
+def test_checkout_rejects_invalid_consent_evidence(
+    client: TestClient,
+    workspace: CreatedWorkspace,
+    database_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, object],
+) -> None:
+    provider = StubBillingProvider()
+    override_billing(monkeypatch, provider)
+    response = client.post(
+        f"/api/v1/workspaces/{workspace.id}/billing/checkout",
+        headers=workspace.owner.headers,
+        json=payload,
+    )
+    assert response.status_code == 422
+    assert not provider.checkout_requests
     assert database_session.scalar(select(func.count(BillingCheckoutConsent.id))) == 0
 
 
@@ -437,35 +481,41 @@ def test_concurrent_checkout_requests_share_one_logical_attempt(
     assert database_session.scalar(select(func.count(BillingCheckoutConsent.id))) == 1
 
 
+@pytest.mark.parametrize("legacy_first", [False, True])
 def test_checkout_provider_retry_reuses_reserved_attempt(
     client: TestClient,
     workspace: CreatedWorkspace,
     database_session: Session,
     monkeypatch: pytest.MonkeyPatch,
+    legacy_first: bool,
 ) -> None:
     provider = StubBillingProvider()
     provider.checkout_failures_remaining = 1
     override_billing(monkeypatch, provider)
 
+    legacy = {"immediate_service_requested": True}
     failed = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json=CHECKOUT_CONSENT_PAYLOAD,
+        json=legacy if legacy_first else CHECKOUT_CONSENT_PAYLOAD,
     )
+    proof = database_session.scalars(select(BillingCheckoutConsent)).one()
+    original_timestamp = proof.accepted_at
     retried = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json=CHECKOUT_CONSENT_PAYLOAD,
+        json=CHECKOUT_CONSENT_PAYLOAD if legacy_first else legacy,
     )
 
     assert failed.status_code == 502
     assert failed.json()["detail"]["code"] == "billing_provider_unavailable"
     assert retried.status_code == 200
     assert len(provider.checkout_requests) == 2
-    assert (
-        provider.checkout_requests[0].attempt_id
-        == provider.checkout_requests[1].attempt_id
-    )
+    assert provider.checkout_requests[0] == provider.checkout_requests[1]
+    assert provider.checkout_requests[0].include_attempt_id is not legacy_first
+    database_session.refresh(proof)
+    assert proof.accepted_at == original_timestamp
+    assert proof.text_version == ("2026-12-29-v2" if legacy_first else "2026-12-30-v3")
     assert database_session.scalar(select(func.count(BillingCheckoutConsent.id))) == 1
 
 
