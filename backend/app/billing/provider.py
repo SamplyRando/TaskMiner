@@ -27,6 +27,7 @@ class CheckoutSessionRequest:
     cancel_url: str
     expires_at: datetime
     include_attempt_id: bool = False
+    include_branding: bool = False
 
 
 @dataclass(frozen=True)

@@ -64,6 +64,16 @@ class StripeBillingProvider:
             # Shown by Stripe right next to the button that concludes the contract.
             "custom_text": {"submit": {"message": CHECKOUT_ORDER_NOTICE}},
         }
+        if request.include_branding:
+            params["branding_settings"] = {
+                "button_color": "#6D3BCD",
+                "display_name": "TaskMiner",
+                "font_family": "inter",
+                "icon": {
+                    "type": "url",
+                    "url": "https://www.taskminer.app/icon-512.png",
+                },
+            }
         if request.customer_id is not None:
             params["customer"] = request.customer_id
         else:

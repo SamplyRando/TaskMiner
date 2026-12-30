@@ -66,10 +66,15 @@ def test_billing_requires_all_three_server_values() -> None:
     assert settings.billing_enabled is False
 
 
-@pytest.mark.parametrize("include_attempt_id", [False, True])
+@pytest.mark.parametrize(
+    ("include_attempt_id", "include_branding"),
+    [(False, False), (True, False), (True, True)],
+    ids=["checkbox", "dialog", "direct"],
+)
 def test_checkout_uses_backend_price_workspace_metadata_and_known_customer(
     monkeypatch: pytest.MonkeyPatch,
     include_attempt_id: bool,
+    include_branding: bool,
 ) -> None:
     provider = configured_provider()
     captured: dict[str, object] = {}
@@ -97,6 +102,7 @@ def test_checkout_uses_backend_price_workspace_metadata_and_known_customer(
             workspace_id=workspace_id,
             attempt_id=attempt_id,
             include_attempt_id=include_attempt_id,
+            include_branding=include_branding,
             customer_email="owner@example.com",
             customer_id="cus_existing",
             price_id="price_test_pro",
@@ -120,6 +126,15 @@ def test_checkout_uses_backend_price_workspace_metadata_and_known_customer(
     if include_attempt_id:
         subscription_metadata["checkout_attempt_id"] = str(attempt_id)
     assert params["subscription_data"] == {"metadata": subscription_metadata}
+    if include_branding:
+        assert params["branding_settings"] == {
+            "button_color": "#6D3BCD",
+            "display_name": "TaskMiner",
+            "font_family": "inter",
+            "icon": {"type": "url", "url": "https://www.taskminer.app/icon-512.png"},
+        }
+    else:
+        assert "branding_settings" not in params
     assert isinstance(params["expires_at"], int)
     assert captured["options"] == {
         "idempotency_key": f"taskminer-pro-checkout-{workspace_id}-{attempt_id}"

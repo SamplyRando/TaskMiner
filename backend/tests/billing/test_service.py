@@ -51,8 +51,13 @@ from tests.factories import (
 
 CHECKOUT_CONSENT_PAYLOAD = {
     "immediate_service_requested": True,
+    "consent_text_version": "2026-12-30-v4",
+}
+DIALOG_CONSENT_PAYLOAD = {
+    "immediate_service_requested": True,
     "consent_text_version": "2026-12-30-v3",
 }
+CHECKBOX_CONSENT_PAYLOAD = {"immediate_service_requested": True}
 
 
 class StubBillingProvider:
@@ -270,6 +275,7 @@ def test_owner_checkout_uses_server_price_and_reuses_customer(
     assert request.customer_id == "cus_existing"
     assert request.workspace_id == workspace.id
     assert request.include_attempt_id is True
+    assert request.include_branding is True
     assert str(request.attempt_id) != "00000000-0000-0000-0000-000000000000"
 
     consent = database_session.scalar(
@@ -289,6 +295,7 @@ def test_owner_checkout_uses_server_price_and_reuses_customer(
     "consent",
     [
         {"immediate_service_requested": False},
+        {**DIALOG_CONSENT_PAYLOAD, "immediate_service_requested": False},
         {**CHECKOUT_CONSENT_PAYLOAD, "immediate_service_requested": False},
     ],
 )
@@ -329,6 +336,7 @@ def test_checkout_rejects_missing_explicit_consent_without_side_effects(
     [
         {},
         {"consent_text_version": "2026-12-30-v3"},
+        {"consent_text_version": "2026-12-30-v4"},
         {**CHECKOUT_CONSENT_PAYLOAD, "immediate_service_requested": "true"},
         {**CHECKOUT_CONSENT_PAYLOAD, "consent_text_version": None},
         {**CHECKOUT_CONSENT_PAYLOAD, "consent_text_version": "2026-12-29-v2"},
@@ -417,7 +425,7 @@ def test_expired_checkout_gets_a_new_server_attempt_and_session(
     first = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json=CHECKOUT_CONSENT_PAYLOAD,
+        json=DIALOG_CONSENT_PAYLOAD,
     )
     subscription = database_session.scalar(
         select(WorkspaceSubscription).where(
@@ -446,6 +454,8 @@ def test_expired_checkout_gets_a_new_server_attempt_and_session(
     assert len(provider.checkout_requests) == 2
     assert provider.checkout_requests[0].attempt_id == first_attempt
     assert provider.checkout_requests[1].attempt_id != first_attempt
+    assert provider.checkout_requests[0].include_branding is False
+    assert provider.checkout_requests[1].include_branding is True
 
 
 def test_concurrent_checkout_requests_share_one_logical_attempt(
@@ -481,30 +491,40 @@ def test_concurrent_checkout_requests_share_one_logical_attempt(
     assert database_session.scalar(select(func.count(BillingCheckoutConsent.id))) == 1
 
 
-@pytest.mark.parametrize("legacy_first", [False, True])
+@pytest.mark.parametrize(
+    ("first_payload", "retry_payload"),
+    [
+        (CHECKBOX_CONSENT_PAYLOAD, DIALOG_CONSENT_PAYLOAD),
+        (DIALOG_CONSENT_PAYLOAD, CHECKBOX_CONSENT_PAYLOAD),
+        (CHECKBOX_CONSENT_PAYLOAD, CHECKOUT_CONSENT_PAYLOAD),
+        (CHECKOUT_CONSENT_PAYLOAD, CHECKBOX_CONSENT_PAYLOAD),
+        (DIALOG_CONSENT_PAYLOAD, CHECKOUT_CONSENT_PAYLOAD),
+        (CHECKOUT_CONSENT_PAYLOAD, DIALOG_CONSENT_PAYLOAD),
+    ],
+)
 def test_checkout_provider_retry_reuses_reserved_attempt(
     client: TestClient,
     workspace: CreatedWorkspace,
     database_session: Session,
     monkeypatch: pytest.MonkeyPatch,
-    legacy_first: bool,
+    first_payload: dict[str, object],
+    retry_payload: dict[str, object],
 ) -> None:
     provider = StubBillingProvider()
     provider.checkout_failures_remaining = 1
     override_billing(monkeypatch, provider)
 
-    legacy = {"immediate_service_requested": True}
     failed = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json=legacy if legacy_first else CHECKOUT_CONSENT_PAYLOAD,
+        json=first_payload,
     )
     proof = database_session.scalars(select(BillingCheckoutConsent)).one()
     original_timestamp = proof.accepted_at
     retried = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json=CHECKOUT_CONSENT_PAYLOAD if legacy_first else legacy,
+        json=retry_payload,
     )
 
     assert failed.status_code == 502
@@ -512,10 +532,16 @@ def test_checkout_provider_retry_reuses_reserved_attempt(
     assert retried.status_code == 200
     assert len(provider.checkout_requests) == 2
     assert provider.checkout_requests[0] == provider.checkout_requests[1]
-    assert provider.checkout_requests[0].include_attempt_id is not legacy_first
+    expected_version = first_payload.get("consent_text_version", "2026-12-29-v2")
+    assert provider.checkout_requests[0].include_attempt_id == (
+        expected_version != "2026-12-29-v2"
+    )
+    assert provider.checkout_requests[0].include_branding == (
+        expected_version == "2026-12-30-v4"
+    )
     database_session.refresh(proof)
     assert proof.accepted_at == original_timestamp
-    assert proof.text_version == ("2026-12-29-v2" if legacy_first else "2026-12-30-v3")
+    assert proof.text_version == expected_version
     assert database_session.scalar(select(func.count(BillingCheckoutConsent.id))) == 1
 
 
