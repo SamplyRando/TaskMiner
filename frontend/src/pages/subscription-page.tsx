@@ -9,17 +9,13 @@ import {
   useBillingCheckout,
   useBillingPortal,
 } from "@/features/subscriptions/billing-hooks";
+import type { ImmediateAccessRequest } from "@/features/subscriptions/checkout-consent";
 import { ContractSummary } from "@/features/subscriptions/contract-summary";
 import {
   useSubscriptionContract,
   useWorkspaceSubscription,
 } from "@/features/subscriptions/hooks";
-import {
-  formatPlanNumber,
-  planCatalog,
-  planComparison,
-  VAT_NOTICE,
-} from "@/features/subscriptions/plan-catalog";
+import { planCatalog } from "@/features/subscriptions/plan-catalog";
 import { WorkspacePlanCard } from "@/features/subscriptions/workspace-plan-card";
 import { useActiveWorkspace } from "@/hooks/use-active-workspace";
 import { metaPixel } from "@/lib/meta-pixel";
@@ -70,7 +66,10 @@ export function SubscriptionPage() {
   );
   const [pollCount, setPollCount] = useState(0);
   const [redirectError, setRedirectError] = useState<unknown>();
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutWorkspaceId, setCheckoutWorkspaceId] = useState<string | null>(
+    null,
+  );
+  const upgradeButton = useRef<HTMLButtonElement>(null);
   const subscription = useWorkspaceSubscription(activeWorkspace?.id ?? null);
   const checkout = useBillingCheckout();
   const portal = useBillingPortal();
@@ -110,16 +109,27 @@ export function SubscriptionPage() {
     };
   }, [awaitsActivation, pollCount, refetchSubscription]);
 
-  const handleBillingAction = async (kind: "checkout" | "portal") => {
-    if (!activeWorkspace || billingActionLocked.current) return;
+  const checkoutOpen =
+    checkoutWorkspaceId === activeWorkspace?.id &&
+    isOwner &&
+    subscription.data?.billing_enabled === true &&
+    !subscription.data.billing_portal_available &&
+    !isPro &&
+    !isActivating;
+
+  const handleBillingAction = async (
+    action: ImmediateAccessRequest | "portal",
+  ) => {
+    if (!activeWorkspace || !isOwner || billingActionLocked.current) return;
+    if (action !== "portal" && !checkoutOpen) return;
     billingActionLocked.current = true;
     setRedirectError(undefined);
     checkout.reset();
     portal.reset();
     try {
-      if (kind === "checkout") {
+      if (action !== "portal") {
         const redirect = await checkout.mutateAsync({
-          immediateServiceRequested: true,
+          ...action,
           workspaceId: activeWorkspace.id,
         });
         // The Checkout Session exists: the owner is really leaving for Stripe.
@@ -129,7 +139,7 @@ export function SubscriptionPage() {
           value: planCatalog.pro.monthlyPriceEur,
         });
         redirectToBillingUrl(redirect.checkout_url);
-        setCheckoutOpen(false);
+        setCheckoutWorkspaceId(null);
       } else {
         const redirect = await portal.mutateAsync(activeWorkspace.id);
         redirectToBillingUrl(redirect.portal_url);
@@ -149,7 +159,7 @@ export function SubscriptionPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <EntityPageHeader
         actions={null}
-        description="Votre offre, votre consommation et votre facturation."
+        description="Offre et consommation de votre espace."
         title="Abonnement"
       />
 
@@ -179,79 +189,22 @@ export function SubscriptionPage() {
           void handleBillingAction("portal");
         }}
         onRetry={() => void subscription.refetch()}
-        onUpgrade={() => {
+        onUpgrade={(button) => {
+          upgradeButton.current = button;
           countUpgradeClick();
           checkout.reset();
           setRedirectError(undefined);
-          setCheckoutOpen(true);
+          setCheckoutWorkspaceId(activeWorkspace.id);
         }}
         workspaceName={activeWorkspace.name}
       />
-
-      {subscription.data &&
-      !isPro &&
-      !isActivating &&
-      subscription.data.status !== "past_due" ? (
-        <section aria-labelledby="plan-comparison-title" className="space-y-3">
-          <h2 className="text-section-title" id="plan-comparison-title">
-            Quand passer à Pro ?
-          </h2>
-          <p className="text-muted-foreground max-w-2xl text-sm leading-6">
-            Toutes les fonctionnalités sont incluses dans les deux offres. Pro
-            relève les limites lorsque votre équipe ou vos projets grandissent,
-            pour {formatPlanNumber(planCatalog.pro.monthlyPriceEur)}&nbsp;€ par
-            mois et par espace de travail. {VAT_NOTICE}
-          </p>
-          <div className="bg-card rounded-card overflow-hidden border shadow-xs">
-            <table className="w-full text-sm">
-              <caption className="sr-only">
-                Limites de l’offre gratuite et de TaskMiner Pro
-              </caption>
-              <thead className="bg-surface-sunken text-muted-foreground text-xs">
-                <tr>
-                  <th className="px-4 py-2.5 text-left font-medium" scope="col">
-                    Limites
-                  </th>
-                  <th
-                    className="px-4 py-2.5 text-right font-medium"
-                    scope="col"
-                  >
-                    Gratuit
-                  </th>
-                  <th
-                    className="px-4 py-2.5 text-right font-medium"
-                    scope="col"
-                  >
-                    Pro
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {planComparison.map((row) => (
-                  <tr key={row.label}>
-                    <th className="px-4 py-3 text-left font-normal" scope="row">
-                      {row.label}
-                    </th>
-                    <td className="text-muted-foreground px-4 py-3 text-right tabular-nums">
-                      {row.free}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                      {row.pro}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
 
       <p className="text-muted-foreground text-sm">
         Résiliation, factures et moyen de paiement se gèrent en ligne depuis
         l’espace sécurisé Stripe.{" "}
         <Link
           className="text-foreground underline underline-offset-4"
-          to="/terms"
+          to="/terms#abonnement"
         >
           Conditions de l’abonnement
         </Link>
@@ -283,10 +236,13 @@ export function SubscriptionPage() {
         <BillingCheckoutConsentDialog
           error={redirectError ?? checkout.error}
           isPending={checkout.isPending}
-          onConfirm={() => {
-            void handleBillingAction("checkout");
+          onConfirm={(request) => {
+            void handleBillingAction(request);
           }}
-          onOpenChange={setCheckoutOpen}
+          onOpenChange={(open) => {
+            if (!open) setCheckoutWorkspaceId(null);
+          }}
+          onReturnFocus={() => upgradeButton.current?.focus()}
           open={checkoutOpen}
           workspaceName={activeWorkspace.name}
         />

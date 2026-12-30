@@ -22,12 +22,16 @@ describe("billing API", () => {
 
     await createBillingCheckout({
       immediateServiceRequested: true,
+      consentTextVersion: "2026-12-30-v3",
       workspaceId,
     });
 
     expect(post).toHaveBeenCalledWith(
       `/workspaces/${workspaceId}/billing/checkout`,
-      { immediate_service_requested: true },
+      {
+        immediate_service_requested: true,
+        consent_text_version: "2026-12-30-v3",
+      },
     );
   });
 

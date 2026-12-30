@@ -12,7 +12,7 @@ export function TermsPage() {
       description="Ces conditions encadrent l’accès au service TaskMiner, son utilisation et les abonnements proposés."
       eyebrow="Règles du service"
       title="Conditions d’utilisation"
-      updatedAt="29 décembre 2026"
+      updatedAt="30 décembre 2026"
     >
       <LegalSection title="1. Objet du service">
         <p>
@@ -133,7 +133,10 @@ export function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="9. Offres Free et Pro — conditions commerciales">
+      <LegalSection
+        id="abonnement"
+        title="9. Offres Free et Pro — conditions commerciales"
+      >
         <p>
           L’offre Free comprend jusqu’à 3 membres, 5 projets et 25 requêtes
           TaskMiner AI par mois pour le workspace, selon les limites affichées
@@ -225,12 +228,12 @@ export function TermsPage() {
           concerné.
         </p>
         <p>
-          Avant l’ouverture du paiement de l’offre Pro, TaskMiner recueille une
-          demande expresse lorsque l’utilisateur souhaite que l’exécution du
-          service commence immédiatement, avant la fin du délai de rétractation
-          de 14 jours. La confirmation du contrat, envoyée par e-mail après le
-          paiement, rappelle cette demande et indique la date limite de
-          rétractation.
+          TaskMiner recueille une demande expresse d’activation dès le paiement
+          avec le bouton « Demander l’accès immédiat et continuer ». Ce bouton
+          ouvre Stripe, où vous validez séparément le paiement. L’activation ne
+          constitue pas l’exécution intégrale de l’abonnement mensuel. La
+          confirmation du contrat, envoyée par e-mail après le paiement,
+          rappelle cette demande et indique la date limite de rétractation.
         </p>
       </LegalSection>
 

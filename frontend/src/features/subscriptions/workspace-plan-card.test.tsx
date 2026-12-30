@@ -37,6 +37,41 @@ describe("WorkspacePlanCard", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("keeps the comparison beside the price and reports exact usage to assistive technology", () => {
+    renderPlan(freeSubscriptionFixture);
+    expect(screen.getByText("12 €")).toBeVisible();
+    expect(
+      screen.getByRole("table", { name: /Limites de l’offre gratuite/ }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("progressbar", { name: "Projets" }),
+    ).toHaveAttribute("aria-valuetext", "4 sur 5");
+    expect(
+      screen.getByRole("progressbar", { name: /IA ce mois/ }),
+    ).toHaveAttribute("aria-valuetext", "7 sur 25");
+  });
+
+  it.each(["past_due", "incomplete"] as const)(
+    "offers management instead of another checkout for %s",
+    (status) => {
+      renderPlan({
+        ...freeSubscriptionFixture,
+        billing_portal_available: true,
+        status,
+      });
+      expect(screen.queryByRole("button", { name: "Passer à Pro" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Gérer l’abonnement" }),
+      ).toBeEnabled();
+      expect(screen.queryByRole("table")).toBeNull();
+      if (status === "past_due") {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          /dernier paiement a échoué/,
+        );
+      }
+    },
+  );
+
   it("starts checkout for a Free owner and opens the portal for Pro", async () => {
     const user = userEvent.setup();
     const onUpgrade = vi.fn();
