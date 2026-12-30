@@ -234,14 +234,22 @@ Stripe, tandis qu'une session expirée libère une nouvelle tentative. Si deux
 événements Stripe ont le même timestamp, le backend réconcilie une seule fois
 l'état courant de la subscription auprès de Stripe avant de persister.
 
-Pour le passage à la demande d’accès immédiat par bouton (`2026-12-30-v3`),
-mettre à jour l’API **et** le service `process_contract_requests` avant le
-frontend. L’ancienne API refuse le champ `consent_text_version` (422). La
-nouvelle accepte toujours les clients à case à cocher. Une tentative déjà
-ouverte conserve sa preuve initiale. En cas de retour arrière du frontend,
-conserver les lecteurs de preuves v3 pour les confirmations en attente.
+Pour le Checkout direct depuis la carte Pro (`2026-12-30-v4`), mettre à jour
+l’API **et** le service `process_contract_requests` avant le frontend. L’API
+v3 refuse la version v4 (422). La nouvelle accepte aussi les clients à case
+à cocher et à dialogue. Une tentative ouverte conserve sa preuve et ses
+paramètres Stripe initiaux. En cas de retour arrière du frontend, conserver
+les lecteurs de preuves v4 pour les confirmations en attente.
 Tester le paiement en Preview uniquement avec une API de test isolée,
 Stripe en mode test et des URL de retour pointant vers cette Preview.
+
+Sur les nouvelles sessions v4, Stripe affiche l’icône publique
+`https://www.taskminer.app/icon-512.png` et le violet `#6D3BCD`. La description
+reste celle du **produit** associé au tarif. Dans Stripe → Catalogue de
+produits → TaskMiner Pro → Modifier le produit, renseigner dans chaque
+environnement autorisé, sans changer le tarif ni son identifiant :
+
+> Jusqu’à 50 projets, 15 membres et 500 requêtes IA par mois pour organiser et piloter vos projets.
 
 Si un ancien doublon de subscription est détecté pour le même
 `metadata.workspace_id`, ne jamais corriger directement les IDs en base ni
@@ -335,8 +343,17 @@ python -m app.commands.process_contract_requests
 
 `TASKMINER_BILLING_CONTACT_EMAIL` (par défaut `hello@taskminer.app`) reçoit chaque
 demande avec le montant à rembourser. Le remboursement se fait à la main dans Stripe,
-sous 14 jours. Cette boîte doit recevoir du courrier : au 29 décembre 2026,
-`taskminer.app` n'a aucun enregistrement MX.
+sous 14 jours. Vérifier la réception depuis une adresse externe. Un MX sur
+`send.taskminer.app` sert aux retours du fournisseur d’envoi, pas à la
+réception de `hello@taskminer.app`. Configurer une boîte ou une redirection
+sur le domaine racine et vérifier la destination des réponses à l’expéditeur.
+
+Vérifier sur l’API et le cron les mêmes variables Resend et la même adresse
+opérateur. Une réponse positive de l’API Resend ne garantit pas la livraison.
+En cas de rebond, vérifier les événements et les suppressions dans Resend,
+puis rapprocher les demandes enregistrées des remboursements Stripe déjà
+effectués. Le cron ne renvoie pas automatiquement une notification acceptée
+par le fournisseur puis rejetée par le destinataire.
 
 ### Mesure du parcours
 

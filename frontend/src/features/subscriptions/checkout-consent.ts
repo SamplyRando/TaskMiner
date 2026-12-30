@@ -1,11 +1,11 @@
 // Keep this copy and its version in sync with backend/app/billing/consent.py.
 export const checkoutConsent = {
-  version: "2026-12-30-v3",
-  action: "Demander l’accès immédiat et continuer",
+  version: "2026-12-30-v4",
+  action: "Passer à Pro",
   request:
-    "Je demande l’activation de Pro dès le paiement, avant la fin des 14 jours de rétractation. Je comprends que ce droit prend fin une fois le service entièrement exécuté.",
+    "En cliquant, je demande l’accès Pro dès le paiement et reconnais perdre mon droit de rétractation après exécution complète du contrat.",
   withdrawal:
-    "Consommateurs, vous pouvez vous rétracter en ligne depuis Abonnement. Seul le service déjà fourni est dû au prorata.",
+    "Consommateurs : 14 jours pour se rétracter en ligne. Seul le service fourni est dû au prorata.",
 } as const;
 
 export type ImmediateAccessRequest = {
