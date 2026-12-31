@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from app.billing.consent import (
     CHECKBOX_CONSENT_VERSION,
+    IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION,
     IMMEDIATE_SERVICE_CONSENT_TYPE,
     LEGACY_CONSENT_VERSIONS,
 )
@@ -141,6 +142,9 @@ class BillingService:
         # A retry across releases must send identical Stripe parameters under
         # the same idempotency key and keep the original timestamp and wording.
         include_attempt_id = consent.text_version not in LEGACY_CONSENT_VERSIONS
+        include_branding = (
+            consent.text_version == IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION
+        )
         customer_id = subscription.stripe_customer_id
         self.repository.flush()
         self.repository.commit()
@@ -159,6 +163,7 @@ class BillingService:
                 cancel_url=self.cancel_url,
                 expires_at=expires_at,
                 include_attempt_id=include_attempt_id,
+                include_branding=include_branding,
             )
         )
         current = self.repository.get_for_workspace(workspace_id, for_update=True)

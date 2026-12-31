@@ -1,4 +1,4 @@
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -28,7 +28,9 @@ from app.models.billing_checkout_consent import BillingCheckoutConsent
 from app.models.subscription_contract import ContractRequest, SubscriptionContract
 from app.models.workspace import Workspace
 from tests.billing.test_service import (
+    CHECKBOX_CONSENT_PAYLOAD,
     CHECKOUT_CONSENT_PAYLOAD,
+    DIALOG_CONSENT_PAYLOAD,
     StubBillingProvider,
     make_event,
     make_subscription_state,
@@ -80,16 +82,14 @@ def subscribe(
     provider: StubBillingProvider,
     *,
     concluded_at: datetime | None = None,
-    legacy: bool = False,
+    payload: Mapping[str, object] | None = None,
 ) -> str:
     """Go through the consent, Checkout and the activation webhook."""
 
     checkout = client.post(
         f"/api/v1/workspaces/{workspace.id}/billing/checkout",
         headers=workspace.owner.headers,
-        json={"immediate_service_requested": True}
-        if legacy
-        else CHECKOUT_CONSENT_PAYLOAD,
+        json=CHECKOUT_CONSENT_PAYLOAD if payload is None else payload,
     )
     assert checkout.status_code == 200
     request = provider.checkout_requests[-1]
@@ -168,12 +168,11 @@ def test_a_subscription_is_confirmed_once_on_a_durable_medium(
         reference,
         "12,00 € par mois",
         "TVA non applicable",
-        "Je demande l’activation de Pro dès le paiement, avant la fin des 14 jours "
-        "de rétractation. Je comprends que ce droit prend fin une fois le service "
-        "entièrement exécuté.",
-        "Demander l’accès immédiat et continuer",
-        "Consommateurs, vous pouvez vous rétracter en ligne depuis Abonnement. "
-        "Seul le service déjà fourni est dû au prorata.",
+        "En cliquant, je demande l’accès Pro dès le paiement et reconnais perdre "
+        "mon droit de rétractation après exécution complète du contrat.",
+        "Bouton utilisé : « Passer à Pro »",
+        "Consommateurs : 14 jours pour se rétracter en ligne. Seul le service "
+        "fourni est dû au prorata.",
         "Droit de rétractation",
         "renouvelé automatiquement",
         "SIREN 988 573 580",
@@ -184,7 +183,7 @@ def test_a_subscription_is_confirmed_once_on_a_durable_medium(
     consent = database_session.scalar(select(BillingCheckoutConsent))
     contract = database_session.scalar(select(SubscriptionContract))
     assert consent is not None and contract is not None
-    assert contract.consent_text_version == consent.text_version == "2026-12-30-v3"
+    assert contract.consent_text_version == consent.text_version == "2026-12-30-v4"
     assert contract.consent_accepted_at == consent.accepted_at
     assert contract.confirmation_sent_at is not None
 
@@ -200,6 +199,29 @@ def test_a_subscription_is_confirmed_once_on_a_durable_medium(
     assert len(mailbox.messages) == 1
 
 
+def test_dialog_checkout_keeps_its_original_button_and_wording(
+    client: TestClient,
+    workspace: CreatedWorkspace,
+    database_session: Session,
+    stripe_stub: StubBillingProvider,
+    mailbox: Mailbox,
+) -> None:
+    subscribe(client, workspace, stripe_stub, payload=DIALOG_CONSENT_PAYLOAD)
+    contract = database_session.scalars(select(SubscriptionContract)).one()
+    [message] = mailbox.to(workspace.owner.email)
+    assert contract.consent_text_version == "2026-12-30-v3"
+    for expected in (
+        "Je demande l’activation de Pro dès le paiement, avant la fin des 14 jours "
+        "de rétractation. Je comprends que ce droit prend fin une fois le service "
+        "entièrement exécuté.",
+        "Demander l’accès immédiat et continuer",
+        "Consommateurs, vous pouvez vous rétracter en ligne depuis Abonnement. "
+        "Seul le service déjà fourni est dû au prorata.",
+    ):
+        assert expected in message.text
+    assert "Passer à Pro" not in message.text
+
+
 def test_legacy_checkout_and_historical_confirmation_keep_their_own_wording(
     client: TestClient,
     workspace: CreatedWorkspace,
@@ -207,7 +229,7 @@ def test_legacy_checkout_and_historical_confirmation_keep_their_own_wording(
     stripe_stub: StubBillingProvider,
     mailbox: Mailbox,
 ) -> None:
-    subscribe(client, workspace, stripe_stub, legacy=True)
+    subscribe(client, workspace, stripe_stub, payload=CHECKBOX_CONSENT_PAYLOAD)
     contract = database_session.scalars(select(SubscriptionContract)).one()
     [message] = mailbox.to(workspace.owner.email)
     assert contract.consent_text_version == "2026-12-29-v2"
@@ -239,9 +261,9 @@ def test_contract_never_infers_button_click_from_latest_workspace_consent(
     # A webhook may be delayed past a subsequent checkout attempt.
     original_id = uuid4()
     accepted_at = datetime.now(timezone.utc) - timedelta(hours=1)
-    for attempt_id, timestamp in [
-        (original_id, accepted_at),
-        (uuid4(), accepted_at + timedelta(minutes=45)),
+    for attempt_id, timestamp, version in [
+        (original_id, accepted_at, "2026-12-30-v3"),
+        (uuid4(), accepted_at + timedelta(minutes=45), "2026-12-30-v4"),
     ]:
         database_session.add(
             BillingCheckoutConsent(
@@ -249,7 +271,7 @@ def test_contract_never_infers_button_click_from_latest_workspace_consent(
                 user_id=None if match == "other_owner" else workspace.owner.id,
                 checkout_attempt_id=attempt_id,
                 consent_type=IMMEDIATE_SERVICE_CONSENT_TYPE,
-                text_version="2026-12-30-v3",
+                text_version=version,
                 accepted_at=timestamp,
             )
         )

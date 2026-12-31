@@ -12,6 +12,10 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { getBillingErrorMessage } from "@/features/subscriptions/billing-errors";
 import {
+  checkoutConsent,
+  type ImmediateAccessRequest,
+} from "@/features/subscriptions/checkout-consent";
+import {
   formatPlanNumber,
   planCatalog,
   planComparison,
@@ -25,7 +29,7 @@ type WorkspacePlanCardProps = {
   isPending: boolean;
   onRetry: () => void;
   onManageBilling: () => void;
-  onUpgrade: (button: HTMLButtonElement) => void;
+  onUpgrade: (request: ImmediateAccessRequest) => void;
   actionError: unknown;
   actionPending: boolean;
   canManageBilling: boolean;
@@ -233,43 +237,93 @@ export function WorkspacePlanCard({
       {showOffer ? (
         <section
           aria-labelledby="pro-offer-title"
-          className="brand-scope border-brand-border bg-card rounded-card grid border shadow-xs md:grid-cols-[2fr_3fr]"
+          className="brand-scope border-brand-border bg-card rounded-card grid overflow-hidden border shadow-xs md:grid-cols-[2fr_3fr]"
         >
-          <div className="bg-brand-subtle rounded-t-card md:rounded-l-card flex flex-col items-start justify-center p-5 sm:p-6 md:rounded-tr-none">
+          <div className="bg-brand-subtle flex flex-col items-start justify-end px-5 pt-4 sm:px-6 sm:pt-6 md:col-start-1 md:row-start-1">
             <div className="flex items-center gap-2.5">
               <BrandMark className="text-brand-solid size-8" />
               <h2 className="text-section-title" id="pro-offer-title">
                 TaskMiner Pro
               </h2>
             </div>
-            <p className="mt-4 flex items-baseline gap-2">
+            <p
+              className="mt-2 flex flex-wrap items-baseline gap-x-2 sm:mt-4"
+              id="pro-price"
+            >
               <strong className="text-4xl font-semibold tracking-tight tabular-nums">
                 {formatPlanNumber(planCatalog.pro.monthlyPriceEur)}&nbsp;€
-              </strong>
-              <span className="text-muted-foreground">/ mois</span>
+              </strong>{" "}
+              <span className="text-muted-foreground">/ mois</span>{" "}
+              <span className="text-muted-foreground mt-1 w-full text-sm">
+                Par espace de travail
+              </span>
             </p>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Par espace de travail
-            </p>
-            {canManageBilling ? (
-              <Button
-                className="mt-5 w-full"
-                disabled={!data.billing_enabled}
-                isLoading={actionPending}
-                loadingLabel="Ouverture de Stripe"
-                onClick={(event) => {
-                  onUpgrade(event.currentTarget);
-                }}
-                size="lg"
-                type="button"
-              >
-                Passer à Pro
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Button>
-            ) : null}
-            <p className="text-meta text-muted-foreground mt-3">{VAT_NOTICE}</p>
+            <p className="text-meta text-muted-foreground mt-1">{VAT_NOTICE}</p>
           </div>
-          <div className="min-w-0 self-center p-5 sm:p-6">
+          <div className="text-label text-muted-foreground bg-brand-subtle space-y-1.5 px-5 pt-2 font-normal sm:px-6 md:col-start-2 md:row-start-3 md:bg-transparent md:pt-0">
+            <p id="pro-renewal">
+              Renouvellement mensuel automatique. Résiliez en ligne à tout
+              moment pour la fin du mois payé.
+            </p>
+            <p id="pro-withdrawal">{checkoutConsent.withdrawal}</p>
+          </div>
+          <div className="bg-brand-subtle flex flex-col items-start px-5 pb-2 sm:px-6 md:col-start-1 md:row-span-3 md:row-start-2 md:pb-6">
+            {canManageBilling ? (
+              <>
+                <p
+                  className="text-label mt-3 leading-5 font-normal"
+                  id="pro-request"
+                >
+                  {checkoutConsent.request}
+                </p>
+                <Button
+                  aria-describedby="pro-price pro-renewal pro-withdrawal pro-request pro-payment"
+                  className="mt-3 min-h-11 w-full"
+                  disabled={!data.billing_enabled}
+                  isLoading={actionPending}
+                  loadingLabel="Ouverture de Stripe"
+                  onClick={() => {
+                    onUpgrade({
+                      immediateServiceRequested: true,
+                      consentTextVersion: checkoutConsent.version,
+                    });
+                  }}
+                  size="lg"
+                  type="button"
+                >
+                  {checkoutConsent.action}
+                  <ArrowRight aria-hidden="true" className="size-4" />
+                </Button>
+                <p
+                  className="text-muted-foreground text-meta mt-2 self-center"
+                  id="pro-payment"
+                >
+                  Paiement sécurisé par Stripe
+                </p>
+              </>
+            ) : null}
+          </div>
+          <div className="text-label bg-brand-subtle flex flex-wrap items-center justify-center gap-x-2 px-4 pb-4 md:col-start-2 md:row-start-4 md:justify-start md:bg-transparent md:px-6 md:pt-2 md:pb-6">
+            <a
+              className="hover:text-brand inline-flex min-h-7 items-center underline underline-offset-4"
+              href="/terms#abonnement"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Conditions d’abonnement
+              <span className="sr-only"> (nouvel onglet)</span>
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              className="hover:text-brand inline-flex min-h-7 items-center underline underline-offset-4"
+              href="/terms#retractation"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Rétractation<span className="sr-only"> (nouvel onglet)</span>
+            </a>
+          </div>
+          <div className="min-w-0 self-end p-5 sm:p-6 md:col-start-2 md:row-span-2 md:row-start-1 md:pb-2">
             <p className="font-semibold">
               Plus de place pour vos projets et votre équipe
             </p>
@@ -309,9 +363,6 @@ export function WorkspacePlanCard({
                 ))}
               </tbody>
             </table>
-            <p className="text-muted-foreground text-label mt-3">
-              Renouvellement mensuel automatique. Résiliable à tout moment.
-            </p>
           </div>
         </section>
       ) : null}

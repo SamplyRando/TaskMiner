@@ -228,12 +228,13 @@ export function TermsPage() {
           concerné.
         </p>
         <p>
-          TaskMiner recueille une demande expresse d’activation dès le paiement
-          avec le bouton « Demander l’accès immédiat et continuer ». Ce bouton
-          ouvre Stripe, où vous validez séparément le paiement. L’activation ne
-          constitue pas l’exécution intégrale de l’abonnement mensuel. La
-          confirmation du contrat, envoyée par e-mail après le paiement,
-          rappelle cette demande et indique la date limite de rétractation.
+          Sur la page Abonnement, TaskMiner recueille une demande expresse
+          d’accès Pro dès le paiement, avant la fin des 14 jours de
+          rétractation. Le bouton « Passer à Pro » ouvre Stripe, où vous validez
+          séparément le paiement. L’activation ne constitue pas l’exécution
+          intégrale de l’abonnement mensuel. La confirmation du contrat, envoyée
+          par e-mail après le paiement, rappelle cette demande et indique la
+          date limite de rétractation.
         </p>
       </LegalSection>
 

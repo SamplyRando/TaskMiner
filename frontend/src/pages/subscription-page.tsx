@@ -4,7 +4,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { redirectToBillingUrl } from "@/api/billing";
 import { EntityPageHeader } from "@/components/entity-page-header";
 import { NoticeToast, type Notice } from "@/components/ui/notice-toast";
-import { BillingCheckoutConsentDialog } from "@/features/subscriptions/billing-checkout-consent-dialog";
 import {
   useBillingCheckout,
   useBillingPortal,
@@ -21,6 +20,7 @@ import { useActiveWorkspace } from "@/hooks/use-active-workspace";
 import { metaPixel } from "@/lib/meta-pixel";
 import { countUpgradeClick } from "@/lib/product-events";
 import { useAuthStore } from "@/store/auth-store";
+import { useWorkspaceStore } from "@/store/workspace-store";
 
 /** Stripe confirms through a webhook that can land after the redirect. */
 const ACTIVATION_POLL_MS = 2_500;
@@ -66,10 +66,6 @@ export function SubscriptionPage() {
   );
   const [pollCount, setPollCount] = useState(0);
   const [redirectError, setRedirectError] = useState<unknown>();
-  const [checkoutWorkspaceId, setCheckoutWorkspaceId] = useState<string | null>(
-    null,
-  );
-  const upgradeButton = useRef<HTMLButtonElement>(null);
   const subscription = useWorkspaceSubscription(activeWorkspace?.id ?? null);
   const checkout = useBillingCheckout();
   const portal = useBillingPortal();
@@ -109,29 +105,31 @@ export function SubscriptionPage() {
     };
   }, [awaitsActivation, pollCount, refetchSubscription]);
 
-  const checkoutOpen =
-    checkoutWorkspaceId === activeWorkspace?.id &&
-    isOwner &&
-    subscription.data?.billing_enabled === true &&
-    !subscription.data.billing_portal_available &&
-    !isPro &&
-    !isActivating;
-
   const handleBillingAction = async (
     action: ImmediateAccessRequest | "portal",
   ) => {
     if (!activeWorkspace || !isOwner || billingActionLocked.current) return;
-    if (action !== "portal" && !checkoutOpen) return;
+    if (!subscription.data?.billing_enabled || isActivating) return;
+    if (
+      action !== "portal" &&
+      (isPro || subscription.data.billing_portal_available)
+    )
+      return;
+    const stillCurrent = () =>
+      useWorkspaceStore.getState().activeWorkspaceId === activeWorkspace.id &&
+      useAuthStore.getState().currentUser?.id === currentUserId;
     billingActionLocked.current = true;
     setRedirectError(undefined);
     checkout.reset();
     portal.reset();
     try {
       if (action !== "portal") {
+        countUpgradeClick();
         const redirect = await checkout.mutateAsync({
           ...action,
           workspaceId: activeWorkspace.id,
         });
+        if (!stillCurrent()) return;
         // The Checkout Session exists: the owner is really leaving for Stripe.
         metaPixel.track("InitiateCheckout", {
           content_name: "TaskMiner Pro",
@@ -139,21 +137,19 @@ export function SubscriptionPage() {
           value: planCatalog.pro.monthlyPriceEur,
         });
         redirectToBillingUrl(redirect.checkout_url);
-        setCheckoutWorkspaceId(null);
       } else {
         const redirect = await portal.mutateAsync(activeWorkspace.id);
+        if (!stillCurrent()) return;
         redirectToBillingUrl(redirect.portal_url);
       }
     } catch (error) {
-      setRedirectError(error);
+      if (stillCurrent()) setRedirectError(error);
     } finally {
       billingActionLocked.current = false;
     }
   };
 
   if (!activeWorkspace) return null;
-
-  const actionError = redirectError ?? checkout.error ?? portal.error ?? null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -178,7 +174,7 @@ export function SubscriptionPage() {
       ) : null}
 
       <WorkspacePlanCard
-        actionError={checkoutOpen ? null : actionError}
+        actionError={redirectError}
         actionPending={checkout.isPending || portal.isPending}
         canManageBilling={isOwner}
         data={subscription.data}
@@ -189,26 +185,24 @@ export function SubscriptionPage() {
           void handleBillingAction("portal");
         }}
         onRetry={() => void subscription.refetch()}
-        onUpgrade={(button) => {
-          upgradeButton.current = button;
-          countUpgradeClick();
-          checkout.reset();
-          setRedirectError(undefined);
-          setCheckoutWorkspaceId(activeWorkspace.id);
+        onUpgrade={(request) => {
+          void handleBillingAction(request);
         }}
         workspaceName={activeWorkspace.name}
       />
 
-      <p className="text-muted-foreground text-sm">
-        Résiliation, factures et moyen de paiement se gèrent en ligne depuis
-        l’espace sécurisé Stripe.{" "}
-        <Link
-          className="text-foreground underline underline-offset-4"
-          to="/terms#abonnement"
-        >
-          Conditions de l’abonnement
-        </Link>
-      </p>
+      {isPro || subscription.data?.billing_portal_available ? (
+        <p className="text-muted-foreground text-sm">
+          Résiliation, factures et moyen de paiement se gèrent en ligne depuis
+          l’espace sécurisé Stripe.{" "}
+          <Link
+            className="text-foreground underline underline-offset-4"
+            to="/terms#abonnement"
+          >
+            Conditions de l’abonnement
+          </Link>
+        </p>
+      ) : null}
       {contract.data ? <ContractSummary contract={contract.data} /> : null}
       {/* Subscriptions older than online contracts have no reference. */}
       {isPro && isOwner && contract.data === null ? (
@@ -232,21 +226,6 @@ export function SubscriptionPage() {
         </p>
       ) : null}
 
-      {checkoutOpen ? (
-        <BillingCheckoutConsentDialog
-          error={redirectError ?? checkout.error}
-          isPending={checkout.isPending}
-          onConfirm={(request) => {
-            void handleBillingAction(request);
-          }}
-          onOpenChange={(open) => {
-            if (!open) setCheckoutWorkspaceId(null);
-          }}
-          onReturnFocus={() => upgradeButton.current?.focus()}
-          open={checkoutOpen}
-          workspaceName={activeWorkspace.name}
-        />
-      ) : null}
       <NoticeToast
         notice={notice}
         onDismiss={() => {

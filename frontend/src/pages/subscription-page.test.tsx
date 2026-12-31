@@ -1,10 +1,4 @@
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,8 +40,6 @@ const mockedCheckout = vi.mocked(createBillingCheckout);
 const mockedPortal = vi.mocked(createBillingPortal);
 const mockedRedirect = vi.mocked(redirectToBillingUrl);
 const mockedTrack = vi.mocked(metaPixel.track);
-
-const confirmLabel = "Demander l’accès immédiat et continuer";
 
 const renderPage = (path = "/app/subscription") =>
   renderWithQuery(
@@ -130,44 +122,27 @@ describe("SubscriptionPage", () => {
     renderPage();
 
     const button = await screen.findByRole("button", { name: "Passer à Pro" });
-    await user.click(button);
-
-    expect(
-      screen.getByRole("dialog", {
-        name: "TaskMiner Pro",
-      }),
-    ).toBeInTheDocument();
-    const modal = within(screen.getByRole("dialog"));
-    expect(modal.queryByRole("checkbox")).toBeNull();
-    expect(modal.queryByRole("table")).toBeNull();
-    expect(modal.getByText(workspaceFixture.name)).toBeInTheDocument();
-    const continueButton = modal.getByRole("button", { name: confirmLabel });
-    expect(continueButton).toBeEnabled();
-    expect(continueButton).not.toHaveFocus();
-    expect(continueButton).toHaveAccessibleDescription(
-      /Renouvellement mensuel automatique.*Résiliation en ligne.*au prorata.*Je demande l’activation de Pro dès le paiement, avant la fin des 14 jours de rétractation.*service entièrement exécuté.*Paiement sécurisé par Stripe/,
+    expect(button).toBeEnabled();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(button).toHaveAccessibleDescription(
+      /12\s€ \/ mois Par espace de travail.*Renouvellement mensuel automatique.*14 jours.*au prorata.*En cliquant, je demande l’accès Pro dès le paiement.*après exécution complète du contrat.*Paiement sécurisé par Stripe/,
     );
-    for (const benefit of [
-      "Jusqu’à 50 projets",
-      "Jusqu’à 15 membres",
-      "500 requêtes IA par mois",
-    ]) {
-      expect(modal.getByText(benefit)).toBeVisible();
-    }
-    expect(modal.getByText("12 €")).toBeVisible();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    expect(screen.getByText(workspaceFixture.name)).toBeVisible();
     expect(
-      modal.getByRole("link", { name: /Conditions d’abonnement/ }),
+      screen.getByRole("link", { name: /Conditions d’abonnement/ }),
     ).toHaveAttribute("href", "/terms#abonnement");
-    expect(modal.getByRole("link", { name: /Rétractation/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Rétractation/ })).toHaveAttribute(
       "href",
       "/terms#retractation",
     );
-    expect(mockedCheckout).not.toHaveBeenCalled();
     await user.keyboard("{Enter}");
     expect(mockedCheckout).not.toHaveBeenCalled();
 
-    fireEvent.click(continueButton);
-    fireEvent.click(continueButton);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     await waitFor(() => {
       expect(mockedCheckout).toHaveBeenCalledTimes(1);
@@ -176,7 +151,7 @@ describe("SubscriptionPage", () => {
     expect(mockedCheckout).toHaveBeenCalledWith(
       {
         immediateServiceRequested: true,
-        consentTextVersion: "2026-12-30-v3",
+        consentTextVersion: "2026-12-30-v4",
         workspaceId: workspaceFixture.id,
       },
       expect.anything(),
@@ -217,7 +192,6 @@ describe("SubscriptionPage", () => {
     await user.click(
       await screen.findByRole("button", { name: "Passer à Pro" }),
     );
-    await user.click(screen.getByRole("button", { name: confirmLabel }));
 
     expect(
       await screen.findByText(
@@ -263,48 +237,66 @@ describe("SubscriptionPage", () => {
     expect(mockedCheckout).not.toHaveBeenCalled();
   });
 
-  it("gives up nothing when the owner stays on the free plan", async () => {
+  it("does not start checkout when reading the terms or leaving the button", async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "Passer à Pro" }),
-    );
-    await user.keyboard("{Escape}");
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Passer à Pro" }),
-      ).toHaveFocus();
-    });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const button = await screen.findByRole("button", { name: "Passer à Pro" });
+    button.focus();
+    await user.tab();
+    await user.click(screen.getByRole("link", { name: /Rétractation/ }));
     expect(mockedCheckout).not.toHaveBeenCalled();
+    expect(mockedTrack).not.toHaveBeenCalled();
   });
 
-  it("does not keep an offer open when the workspace changes", async () => {
+  it("starts checkout from the keyboard with a single activation", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    (await screen.findByRole("button", { name: "Passer à Pro" })).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(mockedRedirect).toHaveBeenCalledOnce();
+    });
+    expect(mockedCheckout).toHaveBeenCalledOnce();
+  });
+
+  it("ignores late checkout results after a workspace switch", async () => {
     const other = { ...workspaceFixture, id: "other", name: "Équipe" };
     mockedListWorkspaces.mockResolvedValue([workspaceFixture, other]);
+    let resolveCheckout:
+      ((value: { checkout_url: string }) => void) | undefined;
+    mockedCheckout.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCheckout = resolve;
+      }),
+    );
     renderPage();
     await userEvent.click(
       await screen.findByRole("button", { name: "Passer à Pro" }),
     );
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(mockedCheckout).toHaveBeenCalledOnce();
     act(() => {
       useWorkspaceStore.setState({ activeWorkspaceId: other.id });
     });
     expect(await screen.findByText(other.name)).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(mockedCheckout).not.toHaveBeenCalled();
+    resolveCheckout?.({
+      checkout_url: "https://checkout.stripe.com/c/pay/test",
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Passer à Pro" }),
+      ).toBeEnabled();
+    });
+    expect(mockedRedirect).not.toHaveBeenCalled();
+    expect(mockedTrack).not.toHaveBeenCalled();
   });
 
-  it("keeps the confirmation open after a provider failure and allows retry", async () => {
+  it("shows a provider failure on the page and allows retry", async () => {
     mockedCheckout.mockRejectedValueOnce(
       new ApiError("raw provider error", 502),
     );
     const user = userEvent.setup();
     renderPage();
-    await user.click(
-      await screen.findByRole("button", { name: "Passer à Pro" }),
-    );
-    const button = screen.getByRole("button", { name: confirmLabel });
+    const button = await screen.findByRole("button", { name: "Passer à Pro" });
     await user.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /temporairement indisponible/,

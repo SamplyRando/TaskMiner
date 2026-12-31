@@ -22,7 +22,7 @@ describe("billing API", () => {
 
     await createBillingCheckout({
       immediateServiceRequested: true,
-      consentTextVersion: "2026-12-30-v3",
+      consentTextVersion: "2026-12-30-v4",
       workspaceId,
     });
 
@@ -30,7 +30,7 @@ describe("billing API", () => {
       `/workspaces/${workspaceId}/billing/checkout`,
       {
         immediate_service_requested: true,
-        consent_text_version: "2026-12-30-v3",
+        consent_text_version: "2026-12-30-v4",
       },
     );
   });

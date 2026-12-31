@@ -2,7 +2,10 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, field_validator
 
-from app.billing.consent import IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION
+from app.billing.consent import (
+    DIALOG_CONSENT_VERSION,
+    IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION,
+)
 
 
 class BillingCheckoutCreate(BaseModel):
@@ -15,7 +18,10 @@ class BillingCheckoutCreate(BaseModel):
     @field_validator("consent_text_version")
     @classmethod
     def validate_consent_version(cls, value: str | None) -> str:
-        if value != IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION:
+        if value not in (
+            DIALOG_CONSENT_VERSION,
+            IMMEDIATE_SERVICE_CONSENT_TEXT_VERSION,
+        ):
             raise ValueError("Unsupported consent version.")
         return value
 
