@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { Facet } from "@/components/ui/facet";
+import { ConsentNotice } from "@/features/consent/consent-banner";
 import { ConsentSettingsButton } from "@/features/consent/consent-settings-button";
 import { usePublicAppearance } from "@/hooks/use-public-appearance";
 
@@ -42,6 +43,7 @@ export function AuthShell({ children, description, title }: AuthShellProps) {
               {description}
             </p>
             <div className="mt-8 space-y-6">{children}</div>
+            <ConsentNotice />
           </div>
         </div>
         <footer className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
