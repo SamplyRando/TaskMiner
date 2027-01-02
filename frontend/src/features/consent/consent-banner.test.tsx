@@ -1,9 +1,12 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ConsentBanner } from "@/features/consent/consent-banner";
+import {
+  ConsentBanner,
+  ConsentNotice,
+} from "@/features/consent/consent-banner";
 import { ConsentSettingsButton } from "@/features/consent/consent-settings-button";
 import { CONSENT_STORAGE_KEY, useConsentStore } from "@/store/consent-store";
 
@@ -11,10 +14,13 @@ const renderBanner = () =>
   render(
     <MemoryRouter>
       <ConsentBanner />
+      <ConsentNotice />
       <ConsentSettingsButton />
     </MemoryRouter>,
   );
 
+const panel = () =>
+  screen.queryByRole("dialog", { name: "Cookies publicitaires" });
 const banner = () =>
   screen.queryByRole("region", { name: "Cookies publicitaires" });
 
@@ -28,21 +34,32 @@ describe("ConsentBanner", () => {
     localStorage.clear();
   });
 
-  it("asks before anything is sent, with refusal as easy as acceptance", () => {
+  it("asks before anything is sent, with refusal as easy as acceptance", async () => {
+    const user = userEvent.setup();
     renderBanner();
 
     expect(banner()).toBeInTheDocument();
-    expect(
-      screen.getByText(/aucun de ces traceurs n’est chargé/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/LinkedIn Insight Tag/)).toBeInTheDocument();
+    expect(screen.getByText(/Meta et LinkedIn/)).toBeVisible();
     const refuse = screen.getByRole("button", { name: "Refuser" });
     const accept = screen.getByRole("button", { name: "Accepter" });
     expect(refuse.className).toBe(accept.className);
     expect(screen.queryByRole("button", { name: "Fermer" })).toBeNull();
+    const details = screen.getByRole("button", { name: "Détails" });
+    await user.click(details);
+    expect(panel()).toBeVisible();
+    expect(
+      screen.getByText(/aucun de ces traceurs n’est chargé/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/LinkedIn Insight Tag/)).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "En savoir plus" }),
     ).toHaveAttribute("href", "/privacy#cookies");
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(details).toHaveFocus();
+    });
+    expect(useConsentStore.getState().decision).toBeNull();
+    expect(banner()).toBeVisible();
   });
 
   it("records a refusal and stops asking", async () => {
@@ -74,14 +91,14 @@ describe("ConsentBanner", () => {
       decision: { advertising: true, decidedAt: "2026-10-30T09:00:00.000Z" },
     });
     renderBanner();
-    expect(banner()).toBeNull();
+    expect(panel()).toBeNull();
 
     const settings = screen.getByRole("button", {
       name: "Gestion des cookies",
     });
     await user.click(settings);
 
-    expect(banner()).toBeInTheDocument();
+    expect(panel()).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Cookies publicitaires" }),
     ).toHaveFocus();
@@ -89,9 +106,11 @@ describe("ConsentBanner", () => {
 
     await user.click(screen.getByRole("button", { name: "Refuser" }));
 
-    expect(banner()).toBeNull();
+    expect(panel()).toBeNull();
     expect(useConsentStore.getState().decision?.advertising).toBe(false);
-    expect(settings).toHaveFocus();
+    await waitFor(() => {
+      expect(settings).toHaveFocus();
+    });
   });
 
   it("closes without changing the choice with Escape or the close button", async () => {
@@ -108,12 +127,14 @@ describe("ConsentBanner", () => {
 
     await user.click(settings);
     await user.keyboard("{Escape}");
-    expect(banner()).toBeNull();
-    expect(settings).toHaveFocus();
+    expect(panel()).toBeNull();
+    await waitFor(() => {
+      expect(settings).toHaveFocus();
+    });
 
     await user.click(settings);
     await user.click(screen.getByRole("button", { name: "Fermer" }));
-    expect(banner()).toBeNull();
+    expect(panel()).toBeNull();
     expect(useConsentStore.getState().decision).toEqual(decision);
   });
 

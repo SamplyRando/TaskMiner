@@ -8,6 +8,7 @@ import {
   marketingPrimaryCta,
   marketingSecondaryCta,
 } from "@/components/marketing/marketing-ui";
+import { ConsentNotice } from "@/features/consent/consent-banner";
 import { cn } from "@/lib/utils";
 
 const reassurances = [
@@ -63,6 +64,7 @@ export function HeroSection() {
               </li>
             ))}
           </ul>
+          <ConsentNotice />
         </div>
 
         <HeroVisual />

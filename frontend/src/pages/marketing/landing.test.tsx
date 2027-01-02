@@ -37,6 +37,25 @@ describe("LandingPage", () => {
     expect(screen.getByRole("main")).toHaveAttribute("id", "marketing-content");
   });
 
+  it("places the non-modal cookie choices after both usable hero links", () => {
+    renderLanding();
+    const notice = screen.getByRole("region", {
+      name: "Cookies publicitaires",
+    });
+    expect(notice).not.toHaveClass("fixed");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    for (const name of ["Commencer gratuitement", "Voir comment ça marche"]) {
+      const link = screen
+        .getAllByRole("link", { name })
+        .find((item) => item.closest("main"));
+      expect(link).toBeVisible();
+      if (!link) throw new Error(name);
+      expect(
+        link.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
   it("only links to anchors that exist on the page", () => {
     const { container } = renderLanding();
 
