@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -34,6 +34,19 @@ describe("Sidebar TaskMiner AI navigation", () => {
     );
   });
 
+  it("skips the whole closed drawer, including its backdrop and footer", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Sidebar isOpen={false} onClose={vi.fn()} />
+        <button>Suite</button>
+      </MemoryRouter>,
+    );
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Suite" })).toHaveFocus();
+    expect(screen.queryByText("Cookies")).toBeNull();
+  });
+
   it("locks background scroll and restores focus for the mobile drawer", async () => {
     const user = userEvent.setup();
     const trigger = document.createElement("button");
@@ -47,7 +60,10 @@ describe("Sidebar TaskMiner AI navigation", () => {
       </MemoryRouter>,
     );
 
-    expect(document.body.style.overflow).toBe("hidden");
+    expect(document.body).toHaveAttribute("data-scroll-locked");
+    expect(
+      screen.getByRole("dialog", { name: "Menu principal" }),
+    ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Fermer le menu" }),
     ).toHaveFocus();
@@ -61,8 +77,11 @@ describe("Sidebar TaskMiner AI navigation", () => {
       </MemoryRouter>,
     );
 
-    expect(document.body.style.overflow).toBe("");
-    expect(trigger).toHaveFocus();
+    expect(document.body).not.toHaveAttribute("data-scroll-locked");
+    expect(screen.queryByRole("navigation", { hidden: true })).toBeNull();
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
     trigger.remove();
   });
 });

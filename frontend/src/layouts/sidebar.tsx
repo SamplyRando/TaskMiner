@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import {
   Activity,
   ChartColumn,
@@ -125,27 +126,12 @@ export function Sidebar({
   const isVisible = (item: NavigationItem): boolean =>
     item.permission === undefined || canManageInvitations;
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const isDesktop = useMediaQuery("(min-width: 1024px)");
-  const isNavigable = isDesktop || isOpen;
+  const isDesktop = useMediaQuery("(min-width: 64rem)");
+  const desktopRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!isOpen || isDesktop) return;
-    const previouslyFocused =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeButtonRef.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", closeOnEscape);
-      previouslyFocused?.focus();
-    };
+    if (isDesktop && isOpen) onClose();
   }, [isDesktop, isOpen, onClose]);
 
   const renderItem = ({
@@ -172,7 +158,6 @@ export function Sidebar({
       onPointerEnter={() => {
         preloadRoute(path);
       }}
-      tabIndex={isNavigable ? 0 : -1}
       to={path}
     >
       {({ isActive }) => (
@@ -184,96 +169,124 @@ export function Sidebar({
     </NavLink>
   );
 
-  return (
+  const navigation = (
     <>
-      <button
-        aria-label="Fermer la navigation"
-        className={cn(
-          "bg-scrim fixed inset-0 z-30 transition-opacity lg:hidden",
-          isOpen ? "opacity-100" : "pointer-events-none opacity-0",
-        )}
-        onClick={onClose}
-        type="button"
-      />
-      <aside
-        aria-hidden={!isNavigable}
-        className={cn(
-          "bg-surface shadow-floating fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r transition-transform duration-200 lg:translate-x-0 lg:shadow-none",
-          isOpen ? "translate-x-0" : "-translate-x-full",
-        )}
-      >
-        <div className="flex h-14 items-center justify-between px-5">
-          <BrandLogo onClick={onClose} />
-          <Button
-            aria-label="Fermer le menu"
-            className="lg:hidden"
-            onClick={onClose}
-            ref={closeButtonRef}
-            size="icon"
-            type="button"
-            variant="ghost"
-          >
-            <X aria-hidden="true" className="size-5" />
-          </Button>
-        </div>
-        <nav
-          aria-label="Navigation principale"
-          className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pt-3 pb-4"
+      <div className="flex h-14 shrink-0 items-center justify-between px-5">
+        <BrandLogo onClick={onClose} />
+        <Button
+          aria-label="Fermer le menu"
+          className="lg:hidden"
+          onClick={onClose}
+          ref={closeButtonRef}
+          size="icon"
+          type="button"
+          variant="ghost"
         >
-          {navigationGroups.map((group) => (
-            <div
-              aria-labelledby={`sidebar-group-${group.id}`}
-              className="space-y-0.5"
-              key={group.id}
-              role="group"
+          <X aria-hidden="true" className="size-5" />
+        </Button>
+      </div>
+      <nav
+        aria-label="Navigation principale"
+        className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pt-3 pb-4"
+      >
+        {navigationGroups.map((group) => (
+          <div
+            aria-labelledby={`sidebar-group-${group.id}`}
+            className="space-y-0.5"
+            key={group.id}
+            role="group"
+          >
+            <p
+              className="text-caption text-muted-foreground px-3 pb-1"
+              id={`sidebar-group-${group.id}`}
             >
-              <p
-                className="text-caption text-muted-foreground px-3 pb-1"
-                id={`sidebar-group-${group.id}`}
-              >
-                {group.label}
-              </p>
-              {group.items.filter(isVisible).map(renderItem)}
-            </div>
-          ))}
-          <div className="mt-auto space-y-0.5 border-t pt-3">
-            <button
-              aria-controls="sidebar-secondary"
-              aria-expanded={showsSecondary}
-              className="text-muted-foreground hover:bg-accent hover:text-foreground flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors duration-150"
-              onClick={() => {
-                setSecondaryOpen((current) => !current);
-              }}
-              tabIndex={isNavigable ? 0 : -1}
-              type="button"
-            >
-              Suivi avancé
-              <ChevronDown
-                aria-hidden="true"
-                className={cn(
-                  "size-4 transition-transform duration-150 motion-reduce:transition-none",
-                  showsSecondary && "rotate-180",
-                )}
-              />
-            </button>
-            <div
-              className="space-y-0.5"
-              hidden={!showsSecondary}
-              id="sidebar-secondary"
-            >
-              {secondaryItems.filter(isVisible).map(renderItem)}
-            </div>
+              {group.label}
+            </p>
+            {group.items.filter(isVisible).map(renderItem)}
           </div>
-        </nav>
-        <div className="text-caption text-muted-foreground flex items-center justify-between gap-3 border-t px-5 py-3 font-normal">
-          <span>
-            <span className="font-medium">TaskMiner</span> · v0.1.0
-          </span>
-          <ConsentSettingsButton className="hover:text-foreground rounded-sm hover:underline">
-            Cookies
-          </ConsentSettingsButton>
+        ))}
+        <div className="mt-auto space-y-0.5 border-t pt-3">
+          <button
+            aria-controls="sidebar-secondary"
+            aria-expanded={showsSecondary}
+            className="text-muted-foreground hover:bg-accent hover:text-foreground flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors duration-150"
+            onClick={() => {
+              setSecondaryOpen((current) => !current);
+            }}
+            type="button"
+          >
+            Suivi avancé
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                "size-4 transition-transform duration-150 motion-reduce:transition-none",
+                showsSecondary && "rotate-180",
+              )}
+            />
+          </button>
+          <div
+            className="space-y-0.5"
+            hidden={!showsSecondary}
+            id="sidebar-secondary"
+          >
+            {secondaryItems.filter(isVisible).map(renderItem)}
+          </div>
         </div>
-      </aside>
+      </nav>
+      <div className="text-caption text-muted-foreground flex items-center justify-between gap-3 border-t px-5 py-3 font-normal">
+        <span>
+          <span className="font-medium">TaskMiner</span> · v0.1.0
+        </span>
+        <ConsentSettingsButton className="hover:text-foreground rounded-sm hover:underline">
+          Cookies
+        </ConsentSettingsButton>
+      </div>
     </>
+  );
+
+  const panel =
+    "bg-surface fixed inset-y-0 left-0 z-40 flex w-64 max-w-full flex-col border-r";
+  if (isDesktop) {
+    return (
+      <aside className={panel} ref={desktopRef}>
+        {navigation}
+      </aside>
+    );
+  }
+
+  return (
+    <Dialog.Root
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="bg-scrim fixed inset-0 z-30" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className={cn(panel, "shadow-floating")}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            triggerRef.current =
+              document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null;
+            closeButtonRef.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            // The mobile trigger disappears when crossing the desktop breakpoint.
+            const target =
+              desktopRef.current?.querySelector("a") ?? triggerRef.current;
+            target?.focus();
+            triggerRef.current = null;
+          }}
+        >
+          <Dialog.Title className="sr-only">Menu principal</Dialog.Title>
+          {navigation}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

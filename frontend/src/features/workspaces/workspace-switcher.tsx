@@ -39,10 +39,9 @@ export function WorkspaceSwitcher({
         >
           <span
             aria-hidden="true"
-            className="bg-brand-subtle text-brand border-brand-border flex size-6 shrink-0 items-center justify-center rounded-sm border text-xs font-semibold"
-          >
-            {active.name.trim().charAt(0).toUpperCase()}
-          </span>
+            className="bg-brand-subtle text-brand border-brand-border flex size-6 shrink-0 items-center justify-center rounded-sm border text-xs font-semibold before:content-[attr(data-initial)]"
+            data-initial={active.name.trim().charAt(0).toUpperCase()}
+          />
           <span className="truncate">{active.name}</span>
           <ChevronsUpDown
             aria-hidden="true"

@@ -37,11 +37,29 @@ describe("Topbar", () => {
     expect(screen.getByText(fakeUser.full_name ?? "")).toBeInTheDocument();
     expect(screen.getByText(fakeUser.email)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Ouvrir le menu utilisateur" }),
+      screen.getByRole("button", {
+        name: "Ada Lovelace : ouvrir le menu utilisateur",
+      }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Notifications" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the account menu keyboard operable without reading the email or initials", async () => {
+    const user = userEvent.setup();
+    renderTopbar(<Topbar {...defaultProps} />);
+    const account = screen.getByRole("button", {
+      name: /ouvrir le menu utilisateur/,
+    });
+    expect(account).not.toHaveAccessibleName(/@|AL /);
+    account.focus();
+    await user.keyboard("{Enter}");
+    expect(
+      await screen.findByRole("menuitem", { name: "Paramètres" }),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("keeps the active workspace visible and switchable from the app shell", async () => {

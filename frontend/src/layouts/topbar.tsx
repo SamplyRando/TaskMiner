@@ -44,8 +44,13 @@ export function Topbar({
     <header className="bg-background/85 sticky top-0 z-20 flex h-14 min-w-0 items-center gap-3 border-b px-4 backdrop-blur-xl sm:px-6">
       <Button
         aria-label="Ouvrir le menu"
+        aria-haspopup="dialog"
         className="lg:hidden"
-        onClick={onMenuClick}
+        onClick={(event) => {
+          // Touch activation does not always focus a button.
+          event.currentTarget.focus();
+          onMenuClick();
+        }}
         size="icon"
         type="button"
         variant="ghost"
@@ -64,38 +69,46 @@ export function Topbar({
           className="bg-border hidden h-6 w-px sm:block"
         />
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              aria-label="Ouvrir le menu utilisateur"
-              className="h-auto gap-2.5 px-1.5 py-1"
-              type="button"
-              variant="ghost"
-            >
-              {currentUser?.avatar_url ? (
-                <img
-                  alt=""
-                  className="size-8 rounded-full border object-cover"
-                  src={currentUser.avatar_url}
+          {/* Account metadata is not part of the menu's voice command. */}
+          <div className="grid">
+            <DropdownMenuTrigger asChild>
+              <Button
+                aria-label={`${displayName} : ouvrir le menu utilisateur`}
+                className="col-start-1 row-start-1 h-auto justify-start gap-2.5 px-1.5 py-1"
+                type="button"
+                variant="ghost"
+              >
+                {currentUser?.avatar_url ? (
+                  <img
+                    alt=""
+                    className="size-8 rounded-full border object-cover"
+                    src={currentUser.avatar_url}
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    data-initials={initials}
+                    className="bg-primary-subtle text-primary ring-primary/20 flex size-8 items-center justify-center rounded-full text-xs font-semibold ring-1 before:content-[attr(data-initials)]"
+                  />
+                )}
+                <span className="hidden min-w-0 flex-1 pb-4 text-left sm:block">
+                  <span className="block max-w-48 truncate text-sm leading-5 font-medium">
+                    {displayName}
+                  </span>
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="text-muted-foreground hidden size-4 sm:block"
                 />
-              ) : (
-                <span className="bg-primary-subtle text-primary ring-primary/20 flex size-8 items-center justify-center rounded-full text-xs font-semibold ring-1">
-                  {initials}
-                </span>
-              )}
-              <span className="hidden min-w-0 text-left sm:block">
-                <span className="block max-w-48 truncate text-sm leading-5 font-medium">
-                  {displayName}
-                </span>
-                <span className="text-muted-foreground block max-w-48 truncate text-xs leading-4 font-normal">
-                  {currentUser?.email ?? "Session active"}
-                </span>
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="text-muted-foreground hidden size-4 sm:block"
-              />
-            </Button>
-          </DropdownMenuTrigger>
+              </Button>
+            </DropdownMenuTrigger>
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground pointer-events-none col-start-1 row-start-1 mx-1.5 mb-1 hidden max-w-48 self-end truncate text-xs leading-4 sm:mr-[2rem] sm:ml-12 sm:block"
+            >
+              {currentUser?.email ?? "Session active"}
+            </span>
+          </div>
           <DropdownMenuContent align="end">
             <DropdownMenuLabel className="font-normal">
               <span className="flex items-center gap-2">
